@@ -3,14 +3,30 @@
 
 local common = require("./lib/common.luau")
 
-local function render()
-  if common.covered() then
+local STATS_POLL_MS = 3000
+local lastMode = nil
+local lastTime = nil
+
+local function render(force)
+  local outName = barWidget.outputName and barWidget.outputName() or nil
+  local isCovered = common.covered(outName)
+  if isCovered then
+    local timeStr = noctalia.formatTime("{:%a, %d/%m/%y %H:%M}")
+    noctalia.setUpdateInterval(common.msToNextMinute())
+    if not force and lastMode == "clock" and lastTime == timeStr then
+      return
+    end
+    lastMode = "clock"
+    lastTime = timeStr
     barWidget.render(ui.label({
-      text = noctalia.formatTime("{:%a, %d/%m/%y %H:%M}"),
+      text = timeStr,
       fontFamily = "JetBrainsMono Nerd Font Propo",
       fontWeight = "semibold",
     }))
   else
+    noctalia.setUpdateInterval(STATS_POLL_MS)
+    lastMode = "stats"
+    lastTime = nil
     local s = common.stats()
     barWidget.render(ui.row({ gap = 14, align = "center" }, {
       common.stat("cpu", s.cpu),
@@ -21,18 +37,18 @@ local function render()
 end
 
 function update()
-  render()
+  render(false)
 end
 
 -- Same targets as the built-in clock and sysmon widgets
 function onClick()
-  local tab = common.covered() and "calendar" or "system"
+  local outName = barWidget.outputName and barWidget.outputName() or nil
+  local tab = common.covered(outName) and "calendar" or "system"
   noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "control-center", tab })
 end
 
 noctalia.state.watch("deskclock.covered", function()
-  render()
+  render(true)
 end)
 
-noctalia.setUpdateInterval(1000)
-render()
+render(true)

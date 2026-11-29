@@ -12,6 +12,7 @@ require("config.misc")
 require("config.monitors")
 require("config.windowrules")
 require("config.autopip")
+require("config.gamemode")
 require("config.workspaces")
 
 -- HyprMod managed settings

@@ -106,10 +106,21 @@ settings_show_advanced = true
 [lockscreen]
 blur_intensity = 0.8
 blurred_desktop = true
+dnd = true
 edge_smoothness = 0.6
 tint_intensity = 0.45
 transition = [ "fade", "zoom" ]
 transition_duration = 900
+
+[hot_corners]
+delay_ms = 150
+enabled = true
+
+    [hot_corners.bottom_left]
+    action = "window_switcher"
+
+    [hot_corners.bottom_right]
+    action = "control_center"
 
 [lockscreen_widgets]
 enabled = true
@@ -265,19 +276,22 @@ pre_action_fade_seconds = 2.0
     enabled = true
     timeout = 360
 
-    # Noctalia has no AC/battery condition, so check the adapter here
+    # Noctalia has no AC/battery condition, so check Mains power supplies here
     [idle.behavior.suspend-on-battery]
     action = "command"
-    command = "[ \"$(cat /sys/class/power_supply/ADP1/online)\" = 0 ] && systemctl suspend"
+    command = "grep -qx 1 /sys/class/power_supply/ADP*/online /sys/class/power_supply/AC*/online 2>/dev/null || systemctl suspend"
     enabled = true
     timeout = 900
 
 [hooks]
-battery_percentage_changed = "~/.config/noctalia/hooks/battery-threshold.sh"
+battery_discharging = [ "~/.config/noctalia/hooks/power-profile.sh" ]
+battery_percentage_changed = [ "~/.config/noctalia/hooks/battery-threshold.sh" ]
+battery_plugged = [ "~/.config/noctalia/hooks/power-profile.sh" ]
+colors_changed = [ "~/.config/noctalia/hooks/sync-visualizer-colors.sh" ]
 
 [desktop_widgets]
 enabled = true
-widget_order = [ "deskclock", "audio_wave_edp", "audio_wave_hdmi" ]
+widget_order = [ "deskclock", "deskclock_hdmi", "audio_wave_edp", "audio_wave_hdmi" ]
 
     [desktop_widgets.widget.audio_wave_edp]
     box_height = 96.0
@@ -292,11 +306,11 @@ widget_order = [ "deskclock", "audio_wave_edp", "audio_wave_hdmi" ]
         [desktop_widgets.widget.audio_wave_edp.settings]
         background = false
         centered = false
-        color_1 = "#a0cafd59"
-        color_2 = "#bbc7db59"
+        color_1 = "#94cdf659"
+        color_2 = "#b7c9d859"
         mirrored = true
         show_wave = false
-        show_when_idle = true
+        show_when_idle = false
 
     [desktop_widgets.widget.audio_wave_hdmi]
     box_height = 240.0
@@ -310,11 +324,11 @@ widget_order = [ "deskclock", "audio_wave_edp", "audio_wave_hdmi" ]
         [desktop_widgets.widget.audio_wave_hdmi.settings]
         background = false
         centered = false
-        color_1 = "#a0cafd59"
-        color_2 = "#bbc7db59"
+        color_1 = "#94cdf659"
+        color_2 = "#b7c9d859"
         mirrored = true
         show_wave = false
-        show_when_idle = true
+        show_when_idle = false
 
     [desktop_widgets.widget.deskclock]
     box_height = 200.0
@@ -327,8 +341,23 @@ widget_order = [ "deskclock", "audio_wave_edp", "audio_wave_hdmi" ]
         [desktop_widgets.widget.deskclock.settings]
         background = false
 
+    [desktop_widgets.widget.deskclock_hdmi]
+    box_height = 400.0
+    box_width = 920.0
+    cx = 1920.0
+    cy = 630.0
+    output = "HDMI-A-2"
+    type = "andiakbar/deskclock:clock"
+
+        [desktop_widgets.widget.deskclock_hdmi.settings]
+        background = false
+
 [system.monitor]
-gpu_poll_seconds = 2
+cpu_poll_seconds = 3.0
+disk_poll_seconds = 30.0
+gpu_poll_seconds = 10.0
+memory_poll_seconds = 3.0
+network_poll_seconds = 5.0
 
 [theme]
 mode = "dark"
@@ -356,26 +385,6 @@ hide_when_no_unread = true
 
 [widget.session]
 color = "error"
-
-[widget.spacer_1]
-type = "spacer"
-
-[widget.temp]
-stat = "cpu_temp"
-type = "sysmon"
-visualization = "none"
-
-[widget.sysmon_2]
-glyph = "cpu-usage"
-stat = "cpu_usage"
-type = "sysmon"
-visualization = "none"
-
-[widget.sysmon_3]
-glyph = "cpu-2"
-stat = "ram_used"
-type = "sysmon"
-visualization = "none"
 
 [widget.volume]
 color = "secondary"

@@ -7,10 +7,12 @@ Hyprland 0.57 (Lua config) + [Noctalia](https://github.com/noctalia-dev/noctalia
 ## Features
 
 - **Modular Lua Hyprland config**: one file per concern under `config/hypr/config/`, all loaded from `hyprland.lua`.
-- **Auto picture-in-picture**: when you leave a workspace with a playing video, it shrinks into a pinned PiP window that follows you, and goes back when you return. Firefox uses its own PiP. The PiP is large on empty workspaces and small and centred when other windows are open, adjusting as you switch workspaces or open and close windows. Toggle with <kbd>SUPER</kbd> + <kbd>SHIFT</kbd> + <kbd>P</kbd>.
-- **Glass Noctalia bar and panels**: capsule bar, rounded screen corners, launcher with pinned apps, satty for screenshots/clipboard images.
-- **Desk Clock plugin** (`andiakbar/deskclock`): a desktop clock that shows icons of apps with unread notifications. The bar's left side switches between clock and stats depending on whether a window covers the desktop clock.
-- **Wallpaper-driven colors**: Noctalia generates matching themes for Hyprland, kitty, alacritty and btop.
+- **Auto picture-in-picture**: when you leave a workspace with a playing video, it shrinks into a pinned PiP window that follows you, and goes back when you return. Firefox and Zen Browser use their own PiP; everything else is shrunk and pinned (and automatically pauses PiP when entering the `gaming` workspace). The PiP is large on empty workspaces and small on busy ones, adjusting live. Press <kbd>SUPER</kbd> + <kbd>SHIFT</kbd> + <kbd>P</kbd> to toggle/return, and <kbd>SUPER</kbd> + <kbd>ALT</kbd> + <kbd>P</kbd> to swap between centered and bottom-right corner placement.
+- **Glass Noctalia bar and panels**: capsule bar, rounded screen corners, launcher with pinned apps, hot corners (bottom-left window switcher, bottom-right control center), auto-DND on lockscreen, and satty for screenshots/window capture/screen annotation.
+- **Desk Clock plugin** (`andiakbar/deskclock`): multi-monitor desktop clock (`eDP-1` and `HDMI-A-2`) that shows icons of apps with unread notifications (with unread count badges and hover app labels). The bar's left side swaps per-monitor between clock and stats depending on whether a window covers that monitor's desktop clock, using filtered Hyprland socket events and minute-aligned clock ticks to stay light on CPU/battery.
+- **Wallpaper-driven colors & visualizer sync**: Noctalia generates matching themes for Hyprland, kitty, alacritty and btop, and automatically syncs the desktop audio visualizer colors via `colors_changed` hook (`show_when_idle = false`).
+- **Adaptive power & Auto Gaming Mode**: `power-profile.sh` switches between `power-saver` (battery) and `balanced` (AC) automatically via Noctalia battery hooks. Entering the `gaming` workspace (or toggling via Quick Hub) enables DND + Caffeine, hides desktop widgets, and raises the power profile (`performance` on AC, `balanced` on battery), restoring everything on exit.
+- **Zero-daemon Quick Hub** (`SUPER + O`): powered by `noctalia dmenu` for quick toggles (power profile, gaming mode, DND, caffeine, night light, dark/light theme), audio output sink switching, and a live keybind cheatsheet parsed from `binds.lua`.
 - **Glass Dolphin**: translucent Kvantum theme (`KvArcDark#`, noctalia colors) blurred by Hyprland, with a vertical icon-only toolbar on the left.
 - Battery warning hook (20% / 10%), fish + starship prompt, foot/alacritty/kitty terminals.
 
@@ -111,16 +113,20 @@ tonal-dots/
 | `SUPER + CTRL + Left/Right` | Previous / next workspace |
 | `SUPER + CTRL + Down` | Next empty workspace |
 | `SUPER + S` / `SUPER + SHIFT + S` | Toggle scratchpad / move window there |
-| `SUPER + SHIFT + P` | Toggle auto-PiP window |
+| `SUPER + SHIFT + P` / `SUPER + ALT + P` | Toggle auto-PiP (or return) / toggle PiP center ↔ corner |
 | `SUPER + Tab` / `ALT + Tab` | Window switcher / cycle windows |
+| `SUPER + O` | Quick Hub (toggles, audio sink, keybind cheatsheet) |
 | `SUPER + X` | Control center |
 | `SUPER + A` | Notifications |
 | `SUPER + V` | Clipboard history |
+| `SUPER + SHIFT + B` / `C` / `N` | Cycle power profile / toggle caffeine / toggle DND |
+| `SUPER + ALT + N` / `T` | Toggle night light / toggle dark & light theme |
 | `SUPER + SHIFT + W` | Wallpaper picker |
 | `SUPER + Z` | Noctalia settings |
 | `SUPER + L` | Lock |
 | `SUPER + ALT + C` | Session menu |
 | `Print` / `SUPER + Print` | Region / fullscreen screenshot |
+| `SUPER + ALT + Print` / `SUPER + SHIFT + Print` | Window screenshot / screen annotate |
 | `SUPER + P` | Color picker |
 | `SUPER + Plus` / `Minus` | Zoom in / out |
 | `CTRL + SHIFT + Escape` | btop |

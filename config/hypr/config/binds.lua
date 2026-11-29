@@ -81,6 +81,7 @@ hl.bind(mainMod .. " + Space",      hl.dsp.exec_cmd(noctCall .. "panel-toggle la
 hl.bind(mainMod .. " + period",     hl.dsp.exec_cmd(noctCall .. "panel-toggle launcher /emo"))
 hl.bind(mainMod .. " + L",          hl.dsp.exec_cmd(noctCall .. "session lock"))
 hl.bind(mainMod .. " + ALT + C",    hl.dsp.exec_cmd(noctCall .. "panel-toggle session"))
+hl.bind(mainMod .. " + O",          hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/quick-hub.sh")) -- Quick Hub
 
 ---------------------------
 ---- HARDWARE CONTROLS ----
@@ -107,18 +108,25 @@ hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd(noctCall .. "brightness-down"),
 -------------------
 
 -- Screen Capture
-hl.bind(mainMod .. " + P",     hl.dsp.exec_cmd("hyprpicker -a -n"))
-hl.bind("Print",               hl.dsp.exec_cmd(noctCall .. "screenshot-region"))
-hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(noctCall .. "screenshot-fullscreen"))
+hl.bind(mainMod .. " + P",           hl.dsp.exec_cmd("hyprpicker -a -n")) -- Color picker
+hl.bind("Print",                     hl.dsp.exec_cmd(noctCall .. "screenshot-region")) -- Region screenshot
+hl.bind(mainMod .. " + Print",       hl.dsp.exec_cmd(noctCall .. "screenshot-fullscreen")) -- Fullscreen screenshot
+hl.bind(mainMod .. " + ALT + Print", hl.dsp.exec_cmd(noctCall .. "screenshot-window")) -- Window screenshot
+hl.bind(mainMod .. " + SHIFT + Print", hl.dsp.exec_cmd(noctCall .. "annotate")) -- Screen annotate
 
--- Theming and Wallpaper
-hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(noctCall .. "panel-toggle wallpaper"))
+-- Quick Toggles & Theming
+hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd(noctCall .. "power-cycle")) -- Cycle power profile
+hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(noctCall .. "caffeine-toggle")) -- Toggle caffeine
+hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(noctCall .. "notification-dnd-toggle")) -- Toggle Do Not Disturb
+hl.bind(mainMod .. " + ALT + N",   hl.dsp.exec_cmd(noctCall .. "nightlight-force-toggle")) -- Toggle night light
+hl.bind(mainMod .. " + ALT + T",   hl.dsp.exec_cmd(noctCall .. "theme-mode-toggle")) -- Toggle dark/light theme
+hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(noctCall .. "panel-toggle wallpaper")) -- Wallpaper picker
 
 -- Clipboard
-hl.bind(mainMod .. " + V", hl.dsp.exec_cmd(noctCall .. "panel-toggle clipboard"))
+hl.bind(mainMod .. " + V", hl.dsp.exec_cmd(noctCall .. "panel-toggle clipboard")) -- Clipboard history
 
 -- Notifications
-hl.bind(mainMod .. " + A", hl.dsp.exec_cmd(noctCall .. "panel-toggle control-center notifications"))
+hl.bind(mainMod .. " + A", hl.dsp.exec_cmd(noctCall .. "panel-toggle control-center notifications")) -- Notifications
 
 -------------------------------
 ---- WORKSPACES & MONITORS ----

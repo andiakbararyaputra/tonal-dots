@@ -10,7 +10,7 @@ local STATE_FILE       = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/hypr-pip-
 local PIP_HEIGHT       = 0.25 -- fraction of monitor height
 local IDLE_SIZE        = { w = 0.768, h = 0.769 } -- fractions of the monitor
 local SKIP_WS          = { gaming = true }
-local NATIVE_PIP_CLASS = "^firefox" -- Ctrl+Shift+] opens the browser's own PiP
+local NATIVE_PIP_CLASS = "^(firefox|zen)" -- Ctrl+Shift+] opens the browser's own PiP
 local NATIVE_PIP_WAIT  = 2000 -- ms to wait for that PiP window before falling back
 -- Apps whose playback is always video (they don't inhibit idle or set a content type)
 local VIDEO_CLASSES    = { "^com%-nuvio%-app%-MainKt$", "^mpv$", "^vlc$" }
@@ -90,7 +90,7 @@ local function find_video(ws_id, mon)
     return best, best_kind
 end
 
-local function pip_box(mon, aspect, min_w, idle)
+local function pip_box(mon, aspect, min_w, idle, corner)
     local mw, mh = mon.width / mon.scale, mon.height / mon.scale
     local res    = mon.reserved or {}
     local pw, ph
@@ -105,6 +105,11 @@ local function pip_box(mon, aspect, min_w, idle)
     end
     local left, top = res.left or 0, res.top or 0
     local uw, uh    = mw - left - (res.right or 0), mh - top - (res.bottom or 0)
+    if not idle and corner then
+        return pw, ph,
+            math.floor(mon.x + left + uw - pw - 20),
+            math.floor(mon.y + top + uh - ph - 20)
+    end
     return pw, ph,
         math.floor(mon.x + left + (uw - pw) / 2),
         math.floor(mon.y + top + (uh - ph) / 2)
@@ -122,7 +127,8 @@ end
 
 local function place_pip(win, mon, aspect, min_w)
     local idle = is_idle(mon)
-    local pw, ph, x, y = pip_box(mon, aspect, min_w, idle)
+    local corner = saved and saved.corner or false
+    local pw, ph, x, y = pip_box(mon, aspect, min_w, idle, corner)
     hl.dispatch(hl.dsp.window.resize({ x = pw, y = ph, window = win }))
     hl.dispatch(hl.dsp.window.move({ x = x, y = y, relative = false, window = win }))
     if not saved then return end
@@ -134,7 +140,7 @@ local function place_pip(win, mon, aspect, min_w)
         local cur = saved == s and hl.get_window("address:" .. addr)
         if not cur or cur.size.x <= pw then return end
         s.min_w = cur.size.x
-        local npw, nph, nx, ny = pip_box(mon, aspect, s.min_w, idle)
+        local npw, nph, nx, ny = pip_box(mon, aspect, s.min_w, idle, s.corner)
         hl.dispatch(hl.dsp.window.resize({ x = npw, y = nph, window = cur }))
         hl.dispatch(hl.dsp.window.move({ x = nx, y = ny, relative = false, window = cur }))
     end, { timeout = 300, type = "oneshot" })
@@ -316,7 +322,7 @@ local function load_state()
         local val = v
         if NUM_KEYS[name] then
             val = tonumber(v)
-        elseif name == "floating" or name == "idle" then
+        elseif name == "floating" or name == "idle" or name == "corner" then
             val = v == "true"
         end
         if parent then
@@ -382,6 +388,12 @@ hl.on("workspace.active", function(ws)
     if prev_id == nil or prev_id == ws.id then return end
     on_change()
 
+    local target_name = (ws.name or ""):gsub("^name:", "")
+    if SKIP_WS[target_name] then
+        if saved then restore() end
+        return
+    end
+
     if saved then
         if saved.ws_id == ws.id then restore() else relayout() end
         return
@@ -429,9 +441,23 @@ function M.playing_changed()
 end
 on_change()
 
-hl.bind("SUPER + SHIFT + P", function()
+hl.bind("SUPER + SHIFT + P", function() -- Toggle auto-PiP / return to PiP workspace
+    if saved then
+        hl.dispatch(hl.dsp.focus({ workspace = ws_selector(saved) }))
+        return
+    end
+    local w = hl.get_active_window()
+    if w and w.mapped and not w.hidden and not w.pinned and w.monitor and not is_pip_title(w.title) then
+        make_shrink(w, w.monitor)
+    end
+end)
+
+hl.bind("SUPER + ALT + P", function() -- Toggle PiP position (center / corner)
     if not saved then return end
-    hl.dispatch(hl.dsp.focus({ workspace = ws_selector(saved) }))
+    local win = pip_window()
+    if not win or not win.monitor then return end
+    saved.corner = not saved.corner
+    place_pip(win, win.monitor, saved.aspect or (win.size.x / math.max(1, win.size.y)), saved.min_w)
 end)
 
 return M

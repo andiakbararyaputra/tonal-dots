@@ -3,9 +3,18 @@
 
 local M = {}
 
-function M.covered()
+function M.covered(output)
   local value = noctalia.state.get("deskclock.covered")
+  if type(value) == "table" then
+    local name = output or (barWidget and barWidget.outputName and barWidget.outputName()) or "eDP-1"
+    return value[name] ~= false
+  end
   return value ~= false
+end
+
+function M.msToNextMinute()
+  local sec = tonumber(noctalia.formatTime("{:%S}")) or 0
+  return math.max(1000, (60 - sec) * 1000 + 250)
 end
 
 function M.stats()

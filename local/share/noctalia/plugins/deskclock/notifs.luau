@@ -5,13 +5,25 @@
 local notifs = {}   -- notification id -> app key
 local appInfo = {}  -- app key -> { name, icon }
 local order = {}    -- app keys, oldest first
-local pending = {}  -- "<caller>#<serial>" -> { app, icon candidates }
+local pending = {}  -- "<caller>#<serial>" -> { app, icon candidates, ts }
 local iconCache = {}
+local iconCacheCount = 0
+local PENDING_TTL_MS = 15000
+local ICON_CACHE_MAX = 128
 
 local current = nil -- message being parsed
 local RESOLVER = noctalia.pluginDir() .. "/resolve-icon.sh"
 
 local publish
+
+local function prunePending()
+  local cutoff = noctalia.nowMs() - PENDING_TTL_MS
+  for k, entry in pairs(pending) do
+    if (entry.ts or 0) < cutoff then
+      pending[k] = nil
+    end
+  end
+end
 
 -- appIconPath scans the filesystem synchronously and blows the callback budget, so resolve in a subprocess
 local function resolveIcon(key, candidates, idx)
@@ -36,6 +48,13 @@ local function resolveIcon(key, candidates, idx)
   end
   noctalia.runAsync({ "bash", RESOLVER, c }, function(result)
     local path = noctalia.string.trim(result.stdout or "")
+    if iconCacheCount >= ICON_CACHE_MAX then
+      iconCache = {}
+      iconCacheCount = 0
+    end
+    if iconCache[c] == nil then
+      iconCacheCount += 1
+    end
     iconCache[c] = path ~= "" and path or false
     if path ~= "" then
       appInfo[key].icon = path
@@ -47,16 +66,19 @@ local function resolveIcon(key, candidates, idx)
 end
 
 function publish()
+  local counts = {}
+  for _, k in pairs(notifs) do
+    counts[k] = (counts[k] or 0) + 1
+  end
   local seen, list = {}, {}
   for _, key in ipairs(order) do
-    if not seen[key] then
-      for _, k in pairs(notifs) do
-        if k == key then
-          seen[key] = true
-          table.insert(list, { name = appInfo[key].name, icon = appInfo[key].icon })
-          break
-        end
-      end
+    if not seen[key] and counts[key] then
+      seen[key] = true
+      table.insert(list, {
+        name = appInfo[key].name,
+        icon = appInfo[key].icon,
+        count = counts[key],
+      })
     end
   end
   noctalia.state.set("deskclock.apps", list)
@@ -142,6 +164,8 @@ local function onLine(line)
       current.hintKey = nil
     end
     if string.match(line, "^   int32 ") then
+      prunePending()
+      current.ts = noctalia.nowMs()
       pending[current.key] = current
       current = nil
     end

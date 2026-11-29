@@ -3,14 +3,19 @@
 
 local common = require("./lib/common.luau")
 
+local STATS_POLL_MS = 3000
+local HIDDEN_POLL_MS = 60000
 local hovered = false
 
 local function render()
-  if not common.covered() then
+  local outName = barWidget.outputName and barWidget.outputName() or nil
+  if not common.covered(outName) then
     barWidget.setVisible(false)
+    noctalia.setUpdateInterval(HIDDEN_POLL_MS)
     return
   end
   barWidget.setVisible(true)
+  noctalia.setUpdateInterval(STATS_POLL_MS)
   local s = common.stats()
   local items = { common.stat("cpu", s.cpu) }
   if hovered then
@@ -37,5 +42,4 @@ noctalia.state.watch("deskclock.covered", function()
   render()
 end)
 
-noctalia.setUpdateInterval(2000)
 render()
