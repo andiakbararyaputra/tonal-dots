@@ -441,7 +441,7 @@ function M.playing_changed()
 end
 on_change()
 
-hl.bind("SUPER + SHIFT + P", function() -- Toggle auto-PiP / return to PiP workspace
+hl.bind("SUPER + SHIFT + P", function()
     if saved then
         hl.dispatch(hl.dsp.focus({ workspace = ws_selector(saved) }))
         return
@@ -450,14 +450,14 @@ hl.bind("SUPER + SHIFT + P", function() -- Toggle auto-PiP / return to PiP works
     if w and w.mapped and not w.hidden and not w.pinned and w.monitor and not is_pip_title(w.title) then
         make_shrink(w, w.monitor)
     end
-end)
+end, { desc = "[PiP] Pin window as PiP (or jump to PiP workspace)" })
 
-hl.bind("SUPER + ALT + P", function() -- Toggle PiP position (center / corner)
+hl.bind("SUPER + ALT + P", function()
     if not saved then return end
     local win = pip_window()
     if not win or not win.monitor then return end
     saved.corner = not saved.corner
     place_pip(win, win.monitor, saved.aspect or (win.size.x / math.max(1, win.size.y)), saved.min_w)
-end)
+end, { desc = "[PiP] Toggle PiP position (center / corner)" })
 
 return M

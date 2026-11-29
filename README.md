@@ -12,7 +12,7 @@ Hyprland 0.57 (Lua config) + [Noctalia](https://github.com/noctalia-dev/noctalia
 - **Desk Clock plugin** (`andiakbar/deskclock`): multi-monitor desktop clock (`eDP-1` and `HDMI-A-2`) that shows icons of apps with unread notifications (with unread count badges and hover app labels). The bar's left side swaps per-monitor between clock and stats depending on whether a window covers that monitor's desktop clock, using filtered Hyprland socket events and minute-aligned clock ticks to stay light on CPU/battery.
 - **Wallpaper-driven colors & visualizer sync**: Noctalia generates matching themes for Hyprland, kitty, alacritty and btop, and automatically syncs the desktop audio visualizer colors via `colors_changed` hook (`show_when_idle = false`).
 - **Adaptive power & Auto Gaming Mode**: `power-profile.sh` switches between `power-saver` (battery) and `balanced` (AC) automatically via Noctalia battery hooks. Entering the `gaming` workspace (or toggling via Quick Hub) enables DND + Caffeine, hides desktop widgets, and raises the power profile (`performance` on AC, `balanced` on battery), restoring everything on exit.
-- **Zero-daemon Quick Hub** (`SUPER + O`): powered by `noctalia dmenu` for quick toggles (power profile, gaming mode, DND, caffeine, night light, dark/light theme), audio output sink switching, and a live keybind cheatsheet parsed from `binds.lua`.
+- **Zero-daemon Quick Hub** (`SUPER + O`): powered by `noctalia dmenu` for quick toggles (power profile, gaming mode, DND, caffeine, night light, dark/light theme), audio output sink switching, and a live keybind cheatsheet read from Hyprland's native bind descriptions (also openable directly via `SUPER + /`).
 - **Glass Dolphin**: translucent Kvantum theme (`KvArcDark#`, noctalia colors) blurred by Hyprland, with a vertical icon-only toolbar on the left.
 - Battery warning hook (20% / 10%), fish + starship prompt, foot/alacritty/kitty terminals.
 
@@ -116,6 +116,7 @@ tonal-dots/
 | `SUPER + SHIFT + P` / `SUPER + ALT + P` | Toggle auto-PiP (or return) / toggle PiP center ↔ corner |
 | `SUPER + Tab` / `ALT + Tab` | Window switcher / cycle windows |
 | `SUPER + O` | Quick Hub (toggles, audio sink, keybind cheatsheet) |
+| `SUPER + /` | Keybind cheatsheet |
 | `SUPER + X` | Control center |
 | `SUPER + A` | Notifications |
 | `SUPER + V` | Clipboard history |
