@@ -1,4 +1,4 @@
--- Balanced Liquid Glass engine for Hyprland (acrylic refraction + Noctalia palette sync)
+-- Milky Frosted Liquid Glass engine for Hyprland (thick bevel, inner glow, creamy acrylic + Noctalia sync)
 
 local VARIANT_KAWASE  = 0
 local VARIANT_ACRYLIC = 8
@@ -33,6 +33,13 @@ local function extract_hex(color_str, fallback)
     return fallback
 end
 
+local function hex_luma(hex)
+    local r = tonumber(hex:sub(1, 2), 16) or 0
+    local g = tonumber(hex:sub(3, 4), 16) or 0
+    local b = tonumber(hex:sub(5, 6), 16) or 0
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+end
+
 local function blend_hex(hex_a, hex_b, t)
     local ar = tonumber(hex_a:sub(1, 2), 16) or 0
     local ag = tonumber(hex_a:sub(3, 4), 16) or 0
@@ -61,33 +68,149 @@ local function load_palette(reload_module)
     }
 end
 
-local function build_blur_config(use_acrylic, tint_rgb)
-    local blur = {
+local function build_blur_config(use_acrylic, is_light, palette)
+    if not use_acrylic then
+        return {
+            enabled = true,
+            variant = VARIANT_KAWASE,
+            size = 6,
+            passes = 3,
+            ignore_opacity = true,
+            new_optimizations = true,
+            special = true,
+            popups = true,
+            popups_ignorealpha = 0.15,
+            noise = 0.012,
+            contrast = 0.92,
+            brightness = is_light and 1.05 or 1.0,
+            vibrancy = 0.18,
+            vibrancy_darkness = 0.05,
+        }
+    end
+
+    local tint_rgb = is_light
+        and blend_hex("f4f8ff", palette.primary, 0.12)
+        or blend_hex("eef4ff", palette.primary, 0.28)
+    local tint_alpha = is_light and "52" or "24"
+
+    return {
         enabled = true,
-        variant = use_acrylic and VARIANT_ACRYLIC or VARIANT_KAWASE,
-        size = use_acrylic and 6 or 5,
-        passes = use_acrylic and 3 or 4,
+        variant = VARIANT_ACRYLIC,
+        size = 10,
+        passes = 4,
         ignore_opacity = true,
         new_optimizations = true,
         special = true,
         popups = true,
-        popups_ignorealpha = 0.2,
-        noise = 0.015,
-        contrast = 0.95,
-        brightness = 1.0,
-        vibrancy = 0.22,
-        vibrancy_darkness = 0.10,
+        popups_ignorealpha = 0.15,
+        noise = 0.012,
+        contrast = is_light and 0.92 or 0.94,
+        brightness = is_light and 1.12 or 1.02,
+        vibrancy = is_light and 0.18 or 0.20,
+        vibrancy_darkness = is_light and 0.05 or 0.08,
+        acrylic = {
+            refraction = 28,
+            bulb = 72,
+            clarity = is_light and 0.28 or 0.30,
+            aberration = is_light and 0.022 or 0.020,
+            tint = "rgba(" .. tint_rgb .. tint_alpha .. ")",
+        },
     }
-    if use_acrylic then
-        blur.acrylic = {
-            refraction = 18,
-            bulb = 36,
-            clarity = 0.62,
-            aberration = 0.018,
-            tint = "rgba(" .. tint_rgb .. "18)",
+end
+
+local function build_borders(is_light, palette)
+    if is_light then
+        return {
+            active_border = {
+                colors = {
+                    "rgba(ffffffd9)",
+                    "rgba(ffffff4d)",
+                    "rgba(" .. palette.primary .. "88)",
+                    "rgba(ffffffbf)",
+                },
+                angle = 45,
+            },
+            inactive_border = {
+                colors = {
+                    "rgba(ffffff80)",
+                    "rgba(ffffff2b)",
+                    "rgba(ffffff66)",
+                },
+                angle = 45,
+            },
         }
     end
-    return blur
+
+    return {
+        active_border = {
+            colors = {
+                "rgba(ffffffa6)",
+                "rgba(" .. palette.primary .. "88)",
+                "rgba(ffffff73)",
+            },
+            angle = 45,
+        },
+        inactive_border = {
+            colors = {
+                "rgba(ffffff45)",
+                "rgba(" .. palette.surface .. "4d)",
+                "rgba(ffffff33)",
+            },
+            angle = 45,
+        },
+    }
+end
+
+local function build_glow(use_acrylic, is_light)
+    if not use_acrylic then
+        return { enabled = false }
+    end
+
+    if is_light then
+        return {
+            enabled = true,
+            range = 22,
+            render_power = 3,
+            color = {
+                colors = {
+                    "rgba(ffffff78)",
+                    "rgba(ffffff18)",
+                    "rgba(ffffff52)",
+                },
+                angle = 45,
+            },
+            color_inactive = {
+                colors = {
+                    "rgba(ffffff40)",
+                    "rgba(ffffff0d)",
+                    "rgba(ffffff2b)",
+                },
+                angle = 45,
+            },
+        }
+    end
+
+    return {
+        enabled = true,
+        range = 20,
+        render_power = 3,
+        color = {
+            colors = {
+                "rgba(ffffff44)",
+                "rgba(ffffff0d)",
+                "rgba(ffffff2e)",
+            },
+            angle = 45,
+        },
+        color_inactive = {
+            colors = {
+                "rgba(ffffff24)",
+                "rgba(ffffff08)",
+                "rgba(ffffff18)",
+            },
+            angle = 45,
+        },
+    }
 end
 
 -- Register Noctalia layer blur rules once at module load so apply()/refresh() never duplicate them.
@@ -95,7 +218,7 @@ hl.layer_rule({
     name = "noctalia-glass-blur",
     match = { namespace = "^noctalia-(bar-|panel|attached-panel|notification|osd|window-switcher|overview-launcher|dock).*" },
     blur = true,
-    ignore_alpha = 0.25,
+    ignore_alpha = 0.15,
 })
 
 hl.layer_rule({
@@ -117,31 +240,16 @@ function M.apply(reload_palette)
         gaming_bypass = true
     end
     local palette = load_palette(reload_palette == true)
-    local tint_rgb = blend_hex(palette.primary, palette.on_surface, 0.45)
+    local is_light = hex_luma(palette.surface) >= 0.5
     local use_acrylic = M.is_active()
 
     hl.config({
         general = {
-            col = {
-                active_border = {
-                    colors = {
-                        "rgba(" .. palette.on_surface .. "66)",
-                        "rgba(" .. palette.primary .. "88)",
-                        "rgba(" .. palette.secondary .. "55)",
-                    },
-                    angle = 45,
-                },
-                inactive_border = {
-                    colors = {
-                        "rgba(" .. palette.on_surface .. "2a)",
-                        "rgba(" .. palette.surface .. "40)",
-                    },
-                    angle = 45,
-                },
-            },
+            col = build_borders(is_light, palette),
         },
         decoration = {
-            blur = build_blur_config(use_acrylic, tint_rgb),
+            blur = build_blur_config(use_acrylic, is_light, palette),
+            glow = build_glow(use_acrylic, is_light),
         },
     })
 end
@@ -157,16 +265,7 @@ end
 
 function M.set_gaming_bypass(flag)
     gaming_bypass = (flag == true)
-    local use_acrylic = M.is_enabled() and not gaming_bypass
-    hl.config({
-        decoration = {
-            blur = {
-                variant = use_acrylic and VARIANT_ACRYLIC or VARIANT_KAWASE,
-                size = use_acrylic and 6 or 5,
-                passes = use_acrylic and 3 or 4,
-            },
-        },
-    })
+    M.apply(false)
 end
 
 function M.toggle()

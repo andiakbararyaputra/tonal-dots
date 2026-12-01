@@ -4,7 +4,7 @@ hl.config({
     general = {
         gaps_in = 3,
         gaps_out = 8,
-        border_size = 1,
+        border_size = 2,
         extend_border_grab_area = 10,
         resize_on_border = true,
         col = {
@@ -33,23 +33,23 @@ hl.config({
     },
     decoration = {
         dim_special = 0.3,
-        rounding = 16,
+        rounding = 24,
         rounding_power = 3.0,
-        active_opacity = 0.86,
-        inactive_opacity = 0.78,
+        active_opacity = 0.78,
+        inactive_opacity = 0.70,
         fullscreen_opacity = 1,
         shadow = {
             enabled = true,
-            range = 24,
+            range = 32,
             render_power = 3,
-            color = "rgba(00000040)",
+            color = "rgba(00000033)",
         },
         blur = {
-            size = 6,
-            passes = 3,
+            size = 10,
+            passes = 4,
             special = true,
             popups = true,
-            popups_ignorealpha = 0.2,
+            popups_ignorealpha = 0.15,
         },
     },
 })
