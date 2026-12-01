@@ -75,6 +75,10 @@ function M.enter(manual)
     manual_mode = (manual == true)
     prev_dnd = query_dnd()
     write_state()
+    local ok, glass = pcall(require, "config.glass")
+    if ok then
+        glass.set_gaming_bypass(true)
+    end
     hl.exec_cmd(
         "sh -c 'noctalia msg notification-dnd-set on; " ..
         "noctalia msg caffeine-enable; " ..
@@ -91,6 +95,10 @@ function M.leave()
     prev_dnd = "off"
     os.remove(ACTIVE_FILE)
     os.remove(META_FILE)
+    local ok, glass = pcall(require, "config.glass")
+    if ok then
+        glass.set_gaming_bypass(false)
+    end
     hl.exec_cmd(
         "sh -c 'noctalia msg notification-dnd-set " .. restore_dnd .. "; " ..
         "noctalia msg caffeine-disable; " ..

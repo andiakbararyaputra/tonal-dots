@@ -189,11 +189,19 @@ if [[ -f "$runtime_dir/tonal-gamemode-active" ]]; then
 else
     gamemode_status="off"
 fi
+if [[ -f "$runtime_dir/tonal-glass-disabled" ]]; then
+    glass_status="off"
+elif [[ -f "$runtime_dir/tonal-gamemode-active" ]]; then
+    glass_status="paused"
+else
+    glass_status="on"
+fi
 
 choice="$(
     printf '%s\n' \
         "Power Profile [$power_profile] — Cycle" \
         "Gaming Mode [$gamemode_status] — Toggle" \
+        "Liquid Glass [$glass_status] — Toggle" \
         "Do Not Disturb [$dnd_status] — Toggle" \
         "Caffeine — Toggle" \
         "Night Light — Toggle" \
@@ -208,6 +216,7 @@ choice="$(
 case "$choice" in
     "Power Profile "*)  noctalia msg power-cycle ;;
     "Gaming Mode "*)    hyprctl eval 'require("config.gamemode").toggle()' >/dev/null ;;
+    "Liquid Glass "*)   hyprctl eval 'require("config.glass").toggle()' >/dev/null ;;
     "Do Not Disturb "*) noctalia msg notification-dnd-toggle ;;
     "Caffeine "*)       noctalia msg caffeine-toggle ;;
     "Night Light "*)    noctalia msg nightlight-force-toggle ;;
