@@ -1,0 +1,80 @@
+/* Smoked Crystal Dark Liquid Glass UI for GTK4 / libadwaita apps (layered over Noctalia colors). */
+
+:root {
+    --window-bg-color: alpha(@window_bg_color, 0.64);
+    --view-bg-color: alpha(@view_bg_color, 0.62);
+    --headerbar-bg-color: alpha(@headerbar_bg_color, 0.56);
+    --headerbar-backdrop-color: alpha(@window_bg_color, 0.56);
+    --sidebar-bg-color: alpha(@sidebar_bg_color, 0.54);
+    --sidebar-backdrop-color: alpha(@window_bg_color, 0.54);
+    --secondary-sidebar-bg-color: alpha(@secondary_sidebar_bg_color, 0.54);
+    --popover-bg-color: alpha(@popover_bg_color, 0.76);
+    --dialog-bg-color: alpha(@dialog_bg_color, 0.70);
+    --card-bg-color: alpha(@card_bg_color, 0.58);
+}
+
+window.background,
+dialog.background,
+messagedialog.background {
+    background-color: alpha(@window_bg_color, 0.64);
+}
+
+.view,
+textview,
+textview > text,
+listview,
+gridview {
+    background-color: alpha(@view_bg_color, 0.62);
+}
+
+headerbar {
+    background-color: alpha(@headerbar_bg_color, 0.56);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.navigation-sidebar,
+sidebar {
+    background-color: alpha(@sidebar_bg_color, 0.54);
+    border-right: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.card,
+.boxed-list,
+frame > border {
+    background-color: alpha(@card_bg_color, 0.58);
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+button:not(.flat):not(.suggested-action):not(.destructive-action),
+entry,
+tabbar tab,
+notebook > header tab {
+    background-color: alpha(@card_bg_color, 0.62);
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+button:not(.flat):not(.suggested-action):not(.destructive-action):hover,
+tabbar tab:hover,
+notebook > header tab:hover {
+    background-color: alpha(@card_bg_color, 0.76);
+}
+
+.pill {
+    border-radius: 999px;
+}
+
+popover.background > contents {
+    background-color: alpha(@popover_bg_color, 0.76);
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 28px rgba(0, 0, 0, 0.36);
+}
+
+popover.background > arrow {
+    background-color: alpha(@popover_bg_color, 0.76);
+}

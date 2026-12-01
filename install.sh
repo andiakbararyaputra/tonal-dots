@@ -24,7 +24,11 @@ LINKS=(
     "kvantum|config/Kvantum|$CONFIG_HOME/Kvantum"
     "dolphin|local/share/kxmlgui5/dolphin|$DATA_HOME/kxmlgui5/dolphin"
     "gtk3-glass|config/gtk-3.0/glass.css|$CONFIG_HOME/gtk-3.0/glass.css"
+    "gtk3-glass-light|config/gtk-3.0/glass-light.css|$CONFIG_HOME/gtk-3.0/glass-light.css"
+    "gtk3-glass-dark|config/gtk-3.0/glass-dark.css|$CONFIG_HOME/gtk-3.0/glass-dark.css"
     "gtk4-glass|config/gtk-4.0/glass.css|$CONFIG_HOME/gtk-4.0/glass.css"
+    "gtk4-glass-light|config/gtk-4.0/glass-light.css|$CONFIG_HOME/gtk-4.0/glass-light.css"
+    "gtk4-glass-dark|config/gtk-4.0/glass-dark.css|$CONFIG_HOME/gtk-4.0/glass-dark.css"
 )
 
 DRY_RUN=0

@@ -1,0 +1,74 @@
+/* Smoked Crystal Dark Liquid Glass UI for GTK3 apps (layered over Noctalia colors). */
+
+window,
+dialog,
+.background {
+    background-color: alpha(@window_bg_color, 0.64);
+}
+
+.view,
+textview,
+textview text,
+treeview.view,
+iconview.view,
+scrolledwindow > viewport,
+list {
+    background-color: alpha(@view_bg_color, 0.62);
+}
+
+headerbar,
+.titlebar {
+    background-color: alpha(@headerbar_bg_color, 0.56);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+headerbar:backdrop,
+.titlebar:backdrop {
+    background-color: alpha(@window_bg_color, 0.56);
+}
+
+.sidebar,
+placessidebar,
+placessidebar list,
+stacksidebar list {
+    background-color: alpha(@sidebar_bg_color, 0.54);
+    border-right: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.card,
+frame > border {
+    background-color: alpha(@card_bg_color, 0.58);
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+button:not(.flat):not(.suggested-action):not(.destructive-action),
+entry,
+notebook > header tab {
+    background-color: alpha(@card_bg_color, 0.62);
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+button:not(.flat):not(.suggested-action):not(.destructive-action):hover,
+notebook > header tab:hover {
+    background-color: alpha(@card_bg_color, 0.76);
+}
+
+button.pill {
+    border-radius: 999px;
+}
+
+popover,
+popover.background,
+menu,
+.menu,
+.csd popover {
+    background-color: alpha(@popover_bg_color, 0.76);
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 28px rgba(0, 0, 0, 0.36);
+}
