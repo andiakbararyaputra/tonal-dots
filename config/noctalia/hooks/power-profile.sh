@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Run by Noctalia hooks (battery_discharging, battery_plugged), autostart.lua, and gamemode.lua.
-# Selects a power profile from AC status + gaming mode, skipping redundant changes.
+# Run by Noctalia hooks (battery_discharging, battery_plugged), battery-threshold.sh, autostart.lua, and gamemode.lua.
+# Selects a power profile from AC status, battery threshold, and gaming mode, skipping redundant changes.
 set -euo pipefail
 
+LOW_BATTERY_THRESHOLD=20
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
 gamemode_file="$runtime_dir/tonal-gamemode-active"
 
@@ -50,6 +51,21 @@ if [[ -z "$on_ac" ]]; then
     esac
 fi
 
+battery_percent=""
+if [[ "${NOCTALIA_BATTERY_PERCENT:-}" =~ ^[0-9]+$ ]]; then
+    battery_percent="$NOCTALIA_BATTERY_PERCENT"
+else
+    for supply in /sys/class/power_supply/*; do
+        [[ -d "$supply" ]] || continue
+        [[ "$(cat "$supply/type" 2>/dev/null || true)" == "Battery" ]] || continue
+        cap="$(cat "$supply/capacity" 2>/dev/null || true)"
+        if [[ "$cap" =~ ^[0-9]+$ ]]; then
+            battery_percent="$cap"
+            break
+        fi
+    done
+fi
+
 if [[ -f "$gamemode_file" ]]; then
     if [[ "$on_ac" == "1" ]]; then
         target="performance"
@@ -59,8 +75,10 @@ if [[ -f "$gamemode_file" ]]; then
 else
     if [[ "$on_ac" == "1" ]]; then
         target="balanced"
-    else
+    elif [[ "$battery_percent" =~ ^[0-9]+$ ]] && (( battery_percent <= LOW_BATTERY_THRESHOLD )); then
         target="power-saver"
+    else
+        target="balanced"
     fi
 fi
 
