@@ -1,0 +1,208 @@
+-- Native Hyprland Lua Desk Clock overlap detector.
+-- Replaces socat + periodic hyprctl polling in Noctalia's deskclock:barswap service.
+-- Evaluates window overlap in-process and only invokes Noctalia IPC when covered state changes.
+
+local DEBOUNCE_MS = 60
+local FLOAT_CHECK_MS = 1500
+
+local DEFAULT_RECTS = {
+    ["eDP-1"] = { x = 640 - 460 / 2, y = 210 - 200 / 2, w = 460, h = 200 },
+    ["HDMI-A-2"] = { x = 1920 - 920 / 2, y = 630 - 400 / 2, w = 920, h = 400 },
+}
+
+local M = {}
+local rects = {}
+local last_payload = nil
+local debounce_timer = nil
+local float_timer = nil
+
+local function cancel_timer(t)
+    if t then t:set_enabled(false) end
+end
+
+local function parse_toml_rects(path)
+    local f = io.open(path, "r")
+    if not f then return {} end
+
+    local widgets = {}
+    local cur = nil
+    for raw in f:lines() do
+        local line = raw:match("^%s*(.-)%s*$")
+        if line ~= "" and line:sub(1, 1) ~= "#" then
+            local sec = line:match("^%[(.+)%]$")
+            if sec then
+                local id = sec:match("^desktop_widgets%.widget%.([^%.]+)$")
+                if id then
+                    cur = widgets[id] or {}
+                    widgets[id] = cur
+                else
+                    cur = nil
+                end
+            elseif cur then
+                local k, v = line:match("^([%w_]+)%s*=%s*(.+)$")
+                if k and v then
+                    local str = v:match('^"(.-)"$')
+                    if str ~= nil then
+                        cur[k] = str
+                    else
+                        local num = tonumber(v)
+                        if num ~= nil then
+                            cur[k] = num
+                        end
+                    end
+                end
+            end
+        end
+    end
+    f:close()
+
+    local out = {}
+    for _, w in pairs(widgets) do
+        if w.type == "andiakbar/deskclock:clock" and type(w.output) == "string" then
+            local bw, bh = w.box_width or 0, w.box_height or 0
+            if bw > 0 and bh > 0 then
+                out[w.output] = {
+                    x = (w.cx or 0) - bw / 2,
+                    y = (w.cy or 0) - bh / 2,
+                    w = bw,
+                    h = bh,
+                }
+            end
+        end
+    end
+    return out
+end
+
+local function load_rects()
+    local home = os.getenv("HOME") or ""
+    local state_home = os.getenv("XDG_STATE_HOME") or (home .. "/.local/state")
+    local config_home = os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")
+
+    local found = parse_toml_rects(state_home .. "/noctalia/settings.toml")
+    if next(found) == nil then
+        found = parse_toml_rects(config_home .. "/noctalia/config.toml")
+    end
+    if next(found) == nil then
+        found = DEFAULT_RECTS
+    end
+    rects = found
+end
+
+local function overlaps(w, r)
+    local x, y = w.at.x, w.at.y
+    local ww, wh = w.size.x, w.size.y
+    return x < r.x + r.w and x + ww > r.x and y < r.y + r.h and y + wh > r.y
+end
+
+local evaluate
+
+local function update_float_watcher(has_floating)
+    if has_floating then
+        if not float_timer then
+            float_timer = hl.timer(function()
+                evaluate(false)
+            end, { timeout = FLOAT_CHECK_MS, type = "periodic" })
+        end
+    else
+        cancel_timer(float_timer)
+        float_timer = nil
+    end
+end
+
+evaluate = function(force)
+    local monitors = hl.get_monitors()
+    local windows = hl.get_windows()
+    local entries = {}
+    local has_floating = false
+
+    for _, m in ipairs(monitors) do
+        local name = m.name
+        if name and name ~= "" then
+            local rect = rects[name]
+            local hit = true
+            if rect then
+                local visible = {}
+                if m.active_workspace then
+                    visible[m.active_workspace.id] = true
+                end
+                if m.active_special_workspace then
+                    visible[m.active_special_workspace.id] = true
+                end
+
+                local abs = {
+                    x = rect.x + (m.x or 0),
+                    y = rect.y + (m.y or 0),
+                    w = rect.w,
+                    h = rect.h,
+                }
+                hit = false
+                for _, w in ipairs(windows) do
+                    if w.mapped and not w.hidden and w.workspace and visible[w.workspace.id] then
+                        if w.floating then
+                            has_floating = true
+                        end
+                        if overlaps(w, abs) then
+                            hit = true
+                        end
+                    end
+                end
+            end
+            table.insert(entries, name .. "=" .. (hit and "1" or "0"))
+        end
+    end
+
+    table.sort(entries)
+    local payload = table.concat(entries, ",")
+    update_float_watcher(has_floating)
+
+    if payload ~= "" and (force == true or payload ~= last_payload) then
+        last_payload = payload
+        hl.exec_cmd("noctalia msg plugin andiakbar/deskclock:barswap all set:" .. payload)
+    end
+end
+
+local function schedule_eval()
+    cancel_timer(debounce_timer)
+    debounce_timer = hl.timer(function()
+        debounce_timer = nil
+        evaluate(false)
+    end, { timeout = DEBOUNCE_MS, type = "oneshot" })
+end
+
+function M.sync(force)
+    if force == true then
+        load_rects()
+    end
+    evaluate(force == true)
+end
+
+load_rects()
+
+local EVENTS = {
+    "workspace.active",
+    "workspace.special_active",
+    "workspace.move_to_monitor",
+    "window.open",
+    "window.close",
+    "window.destroy",
+    "window.move_to_workspace",
+    "window.fullscreen",
+    "window.pin",
+    "window.minimize",
+    "window.update_state",
+    "monitor.added",
+    "monitor.removed",
+    "monitor.layout_changed",
+}
+
+for _, ev in ipairs(EVENTS) do
+    hl.on(ev, schedule_eval)
+end
+
+-- Sync once shortly after load/reload so Noctalia receives current state
+M.init_timer = hl.timer(function()
+    M.init_timer = nil
+    M.sync(true)
+end, { timeout = 500, type = "oneshot" })
+
+return M

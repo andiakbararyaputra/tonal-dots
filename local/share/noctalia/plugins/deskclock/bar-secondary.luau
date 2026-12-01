@@ -4,7 +4,7 @@
 local common = require("./lib/common.luau")
 
 local STATS_POLL_MS = 3000
-local HIDDEN_POLL_MS = 60000
+local HIDDEN_POLL_MS = 3600000
 local hovered = false
 
 local function render()

@@ -6,7 +6,7 @@ author = "andiakbar"
 license = "MIT"
 icon = "clock"
 description = "Desktop date/clock with unread-notification app icons; swaps the top bar while the clock is uncovered."
-dependencies = ["dbus-monitor", "socat"]
+dependencies = ["dbus-monitor"]
 
 [[desktop_widget]]
 id = "clock"

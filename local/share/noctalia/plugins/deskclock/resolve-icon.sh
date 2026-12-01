@@ -18,7 +18,12 @@ for d in "${appdirs[@]}"; do
     done
 done
 if [[ -z "$desktop" ]]; then
-    desktop=$(grep -rilE "^(StartupWMClass|Name)=$name\$" "${appdirs[@]}" 2>/dev/null | head -n1)
+    while IFS= read -r candidate; do
+        if grep -iqFx -e "StartupWMClass=$name" -e "Name=$name" "$candidate" 2>/dev/null; then
+            desktop="$candidate"
+            break
+        fi
+    done < <(grep -rilF -e "StartupWMClass=$name" -e "Name=$name" "${appdirs[@]}" 2>/dev/null)
 fi
 if [[ -n "$desktop" ]]; then
     found=$(grep -m1 '^Icon=' "$desktop" | cut -d= -f2-)

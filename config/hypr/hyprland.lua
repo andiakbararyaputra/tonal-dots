@@ -14,6 +14,7 @@ require("config.windowrules")
 require("config.autopip")
 require("config.gamemode")
 require("config.workspaces")
+require("config.deskclock")
 
 -- HyprMod managed settings
 require("hyprland-gui")

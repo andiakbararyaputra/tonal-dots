@@ -131,7 +131,7 @@ hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(noctCall .. "panel-toggle wal
 hl.bind(mainMod .. " + V", hl.dsp.exec_cmd(noctCall .. "panel-toggle clipboard"), { desc = "[Shell] Open clipboard history" })
 
 -- Notifications
-hl.bind(mainMod .. " + A", hl.dsp.exec_cmd(noctCall .. "panel-toggle control-center notifications"), { desc = "[Shell] Open notifications panel" })
+hl.bind(mainMod .. " + A", hl.dsp.exec_cmd("sh -c 'noctalia msg plugin andiakbar/deskclock:notifs all clear >/dev/null 2>&1; " .. noctCall .. "panel-toggle control-center notifications'"), { desc = "[Shell] Open notifications panel" })
 
 -------------------------------
 ---- WORKSPACES & MONITORS ----

@@ -150,7 +150,7 @@ local function onLine(line)
         current.appIcon = top
       end
     end
-    local hint = string.match(line, "^%s+string \"([%w%-]+)\"$")
+    local hint = string.match(line, "^%s%s%s%s+string \"([%w%-]+)\"$")
     if hint == "desktop-entry" or hint == "image-path" then
       current.hintKey = hint
     end
@@ -200,10 +200,14 @@ noctalia.state.watch("deskclock.cmd", function(value)
   end
 end)
 
--- noctalia msg plugin andiakbar/deskclock:notifs all dump
+-- noctalia msg plugin andiakbar/deskclock:notifs all dump|clear
 function onIpc(event)
   if event == "dump" then
     noctalia.log("unread apps: " .. (noctalia.json.encode(noctalia.state.get("deskclock.apps") or {}) or "?"))
+  elseif event == "clear" then
+    notifs = {}
+    order = {}
+    publish()
   end
 end
 
