@@ -8,6 +8,7 @@ Hyprland 0.57 (Lua config) + [Noctalia](https://github.com/noctalia-dev/noctalia
 
 - **Modular Lua Hyprland config**: one file per concern under `config/hypr/config/`, all loaded from `hyprland.lua`.
 - **Auto picture-in-picture**: when you leave a workspace with a playing video, it shrinks into a pinned PiP window that follows you, and goes back when you return. Firefox and Zen Browser use their own PiP; everything else is shrunk and pinned (and automatically pauses PiP when entering the `gaming` workspace). The PiP is large on empty workspaces and small on busy ones, adjusting live. Press <kbd>SUPER</kbd> + <kbd>SHIFT</kbd> + <kbd>P</kbd> to toggle/return, and <kbd>SUPER</kbd> + <kbd>ALT</kbd> + <kbd>P</kbd> to swap between centered and bottom-right corner placement.
+- **Liquid Glass windows & Noctalia surfaces**: Hyprland 0.57 `acrylic` refraction blur with squircle corners (`rounding_power`), wallpaper-synced translucent tint and rim borders (`glass.lua` + `colors_changed` hook), hybrid crisp-text translucency for terminals/Kvantum Qt/GTK3 & GTK4 apps (while keeping browsers, media players, PiP, and games opaque), translucent Noctalia bar/panels/notifications/OSD, automatic `kawase` fallback in Gaming Mode, and a toggle in Quick Hub (`SUPER + O`).
 - **Glass Noctalia bar and panels**: capsule bar, rounded screen corners, launcher with pinned apps, hot corners (bottom-left window switcher, bottom-right control center), auto-DND on lockscreen, and satty for screenshots/window capture/screen annotation.
 - **Desk Clock plugin** (`andiakbar/deskclock`): multi-monitor desktop clock (`eDP-1` and `HDMI-A-2`) that shows icons of apps with unread notifications (with unread count badges and hover app labels). The bar's left side swaps per-monitor between clock and stats depending on whether a window covers that monitor's desktop clock, using filtered Hyprland socket events and minute-aligned clock ticks to stay light on CPU/battery.
 - **Wallpaper-driven colors & visualizer sync**: Noctalia generates matching themes for Hyprland, kitty, alacritty and btop, and automatically syncs the desktop audio visualizer colors via `colors_changed` hook (`show_when_idle = false`).
@@ -85,6 +86,7 @@ tonal-dots/
 │   ├── fish/ starship.toml
 │   ├── btop/ nvim/ fastfetch/
 │   ├── uwsm/              # session env (Qt style, Wayland backends)
+│   ├── gtk-3.0/ gtk-4.0/  # translucent glass.css layered over Noctalia GTK colors
 │   └── Kvantum/           # translucent KvArcDark# theme
 ├── local/share/kxmlgui5/dolphin/  # Dolphin toolbar layout
 ├── local/share/noctalia/plugins/deskclock/
@@ -138,6 +140,7 @@ tonal-dots/
 - **Monitors**: set `MONITOR1..3` in `variables.lua` and the layout in `config/hypr/config/monitors.lua` (`hyprctl monitors` lists names).
 - **Without UWSM**: set `launchPrefix = ""` in `binds.lua` and drop the `uwsm app --` prefix in `autostart.lua`.
 - **Dolphin**: the toolbar defaults to the left only when Dolphin has no saved layout. If it stays on top, right-click it and pick *Orientation → Left*. Change transparency with `reduce_window_opacity` in `Kvantum/KvArcDark#/KvArcDark#.kvconfig`.
+- **GTK Liquid Glass**: `install.sh` links `gtk-3.0/glass.css` and `gtk-4.0/glass.css`. Ensure `~/.config/gtk-3.0/gtk.css` and `~/.config/gtk-4.0/gtk.css` include `@import url("glass.css");` after `@import url("noctalia.css");` so GTK3/GTK4 apps pick up translucent surfaces while preserving Noctalia's dynamic colors.
 - **Generated theme files**: `hypr/noctalia.lua`, `kitty/themes/noctalia.conf`, `alacritty/themes/noctalia.toml` and `btop/themes/noctalia.theme` are snapshots. Noctalia rewrites them when the wallpaper changes, so they show up as changes in git.
 - **Suspend on idle**: the idle action in `noctalia/config.toml` reads `/sys/class/power_supply/ADP1/online`. Change `ADP1` to match your laptop, or remove the action.
 - **Lock screen / desktop widgets**: `[lockscreen_widgets]` and `[desktop_widgets]` in `noctalia/config.toml` are laid out for `eDP-1` (1280x720) and `HDMI-A-2` (3840x2160). Change `output`, `cx`/`cy` and box sizes to match your monitors. A `[lockscreen_widgets]` block in `~/.local/state/noctalia/settings.toml` (written by the Settings editor) overrides this one.
