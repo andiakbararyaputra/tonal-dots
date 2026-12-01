@@ -20,3 +20,6 @@ require("hyprland-gui")
 
 -- For Noctalia Color templates
 require("noctalia").apply_theme()
+
+-- Liquid Glass shader, dynamic tint, and translucent rim borders (must run after noctalia)
+require("config.glass").apply()

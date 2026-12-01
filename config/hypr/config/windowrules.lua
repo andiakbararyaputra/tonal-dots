@@ -73,14 +73,15 @@ hl.window_rule({
 })
 
 -- Opacity Overrides
-local terminals = "^(kitty|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)$"
+local terminals = "^(kitty|foot|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)$"
 
-hl.window_rule({ match = { class = "^(firefox|zen)$" }, opacity = "1.0 override" })
+hl.window_rule({ match = { class = "^(firefox|zen|google-chrome|chromium)$" }, opacity = "1.0 override" })
 hl.window_rule({ match = { class = terminals }, opacity = "1.0 override" }) -- Override opacity in favor of terminal settings for opacity. If your terminal doesn't support transparency, you can remove this rule.
 hl.window_rule({ match = { class = "^(mpv|org.kde.haruna|.*plex.*|org\\.kde\\.gwenview|.*vlc.*|com-nuvio-app-MainKt|[Hh]ayase)$" }, opacity = "1.0 override" })
 hl.window_rule({ match = { class = "^(com-nuvio-app-MainKt|[Hh]ayase)$" }, content = "video" })
--- Kvantum already makes Dolphin's background ~80% opaque; keep text solid and only dim when unfocused
-hl.window_rule({ match = { class = "^(org\\.kde\\.dolphin)$" }, opacity = "1.0 override 0.875 override" })
+-- Native-translucent apps (Kvantum/Qt, themed GTK3/GTK4, Noctalia Settings) keep crisp text while active
+local nativeGlassApps = "^(org\\.kde\\.dolphin|org\\.kde\\.ark|kvantummanager|qt[56]ct|org\\.gnome\\.TextEditor|org\\.gnome\\.Calculator|org\\.gnome\\.Nautilus|nwg-look|org\\.pulseaudio\\.pavucontrol|blueman-manager|nm-connection-editor|[Xx]dg-desktop-portal-gtk|(dev\\.)?noctalia\\.Noctalia(\\.Settings)?)$"
+hl.window_rule({ match = { class = nativeGlassApps }, opacity = "1.0 override 0.90 override" })
 
 -- Float Utility Windows
 local floatApps = {
