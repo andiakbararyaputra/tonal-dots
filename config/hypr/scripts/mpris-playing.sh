@@ -38,9 +38,10 @@ mpris_scan() {
 # Chromium/Electron play audio from a helper process; also report its ancestors running the same binary
 with_parents() {
     local pid=$1 exe k v ppid
-    exe=$(readlink "/proc/$pid/exe") || return
+    exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || return
     while ((pid > 1)); do
         echo "$pid"
+        [[ -r "/proc/$pid/status" ]] || break
         ppid=
         while read -r k v; do [[ $k == PPid: ]] && ppid=$v && break; done <"/proc/$pid/status"
         [[ -n $ppid && $(readlink "/proc/$ppid/exe" 2>/dev/null) == "$exe" ]] || break
@@ -63,16 +64,17 @@ audio_scan() {
 
 # Players without MPRIS (Nuvio, plain mpv) still cork their audio stream when paused
 audio_watch() {
+    local line
     while true; do
         audio_scan
         merge
-        pactl subscribe 2>/dev/null | while read -r line; do
-            [[ $line == *sink-input* ]] || continue
+        while read -r line; do
+            [[ $line == *"Event 'new' on sink-input"* || $line == *"Event 'remove' on sink-input"* || $line == *"Event 'change' on sink-input"* ]] || continue
             # Coalesce bursts of events into one scan
             while read -r -t 0.2 _; do :; done
             audio_scan
             merge
-        done
+        done < <(pactl subscribe 2>/dev/null)
         sleep 2
     done
 }
@@ -81,21 +83,21 @@ mpris_watch() {
     while true; do
         mpris_scan
         merge
-        busctl --user monitor --json=short \
-            --match "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2',arg0='org.mpris.MediaPlayer2.Player'" \
-            --match "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'" \
-            2>/dev/null | while read -r _; do
+        while read -r _; do
             while read -r -t 0.2 _; do :; done
             mpris_scan
             merge
-        done
+        done < <(busctl --user monitor --json=short \
+            --match "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2',arg0='org.mpris.MediaPlayer2.Player'" \
+            --match "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'" \
+            2>/dev/null)
         sleep 2
     done
 }
 
 rm -f "$out.audio"
 # Watchers run in the background so the trap fires immediately (bash defers it during foreground jobs)
-trap 'trap - TERM; kill 0' TERM INT HUP
+trap 'trap - TERM INT HUP; kill 0 2>/dev/null' TERM INT HUP
 if command -v pactl >/dev/null && command -v jq >/dev/null; then
     audio_watch &
 fi
