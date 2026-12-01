@@ -1,0 +1,49 @@
+/* Liquid Glass surface translucency for GTK3 apps (layered over Noctalia colors). */
+
+window,
+dialog,
+.background {
+    background-color: alpha(@window_bg_color, 0.78);
+}
+
+.view,
+textview,
+textview text,
+treeview.view,
+iconview.view,
+scrolledwindow > viewport,
+list {
+    background-color: alpha(@view_bg_color, 0.78);
+}
+
+headerbar,
+.titlebar {
+    background-color: alpha(@headerbar_bg_color, 0.72);
+    border-bottom: 1px solid alpha(@window_fg_color, 0.12);
+}
+
+headerbar:backdrop,
+.titlebar:backdrop {
+    background-color: alpha(@window_bg_color, 0.72);
+}
+
+.sidebar,
+placessidebar,
+placessidebar list,
+stacksidebar list {
+    background-color: alpha(@sidebar_bg_color, 0.72);
+}
+
+popover,
+popover.background,
+menu,
+.menu,
+.csd popover {
+    background-color: alpha(@popover_bg_color, 0.82);
+    border: 1px solid alpha(@window_fg_color, 0.12);
+}
+
+.card,
+frame > border {
+    background-color: alpha(@card_bg_color, 0.55);
+}
