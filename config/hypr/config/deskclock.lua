@@ -15,10 +15,7 @@ local rects = {}
 local last_payload = nil
 local debounce_timer = nil
 local float_timer = nil
-
-local function cancel_timer(t)
-    if t then t:set_enabled(false) end
-end
+local float_timer_enabled = false
 
 local function parse_toml_rects(path)
     local f = io.open(path, "r")
@@ -98,14 +95,21 @@ local evaluate
 
 local function update_float_watcher(has_floating)
     if has_floating then
-        if not float_timer then
-            float_timer = hl.timer(function()
-                evaluate(false)
-            end, { timeout = FLOAT_CHECK_MS, type = "periodic" })
+        if not float_timer_enabled then
+            if not float_timer then
+                float_timer = hl.timer(function()
+                    evaluate(false)
+                end, { timeout = FLOAT_CHECK_MS, type = "repeat" })
+            else
+                float_timer:set_enabled(true)
+            end
+            float_timer_enabled = true
         end
-    else
-        cancel_timer(float_timer)
-        float_timer = nil
+    elseif float_timer_enabled then
+        if float_timer then
+            float_timer:set_enabled(false)
+        end
+        float_timer_enabled = false
     end
 end
 
@@ -162,11 +166,13 @@ evaluate = function(force)
 end
 
 local function schedule_eval()
-    cancel_timer(debounce_timer)
-    debounce_timer = hl.timer(function()
-        debounce_timer = nil
-        evaluate(false)
-    end, { timeout = DEBOUNCE_MS, type = "oneshot" })
+    if not debounce_timer then
+        debounce_timer = hl.timer(function()
+            evaluate(false)
+        end, { timeout = DEBOUNCE_MS, type = "oneshot" })
+    else
+        debounce_timer:set_enabled(true)
+    end
 end
 
 function M.sync(force)
