@@ -90,8 +90,8 @@ local function build_blur_config(use_acrylic, is_light, palette)
 
     local tint_rgb = is_light
         and blend_hex("f4f8ff", palette.primary, 0.12)
-        or blend_hex("eef4ff", palette.primary, 0.28)
-    local tint_alpha = is_light and "52" or "24"
+        or blend_hex(palette.surface, blend_hex("d8e6f8", palette.primary, 0.35), 0.35)
+    local tint_alpha = is_light and "52" or "2e"
 
     return {
         enabled = true,
@@ -103,16 +103,16 @@ local function build_blur_config(use_acrylic, is_light, palette)
         special = true,
         popups = true,
         popups_ignorealpha = 0.15,
-        noise = 0.012,
-        contrast = is_light and 0.92 or 0.94,
-        brightness = is_light and 1.12 or 1.02,
-        vibrancy = is_light and 0.18 or 0.20,
-        vibrancy_darkness = is_light and 0.05 or 0.08,
+        noise = is_light and 0.012 or 0.014,
+        contrast = is_light and 0.92 or 0.96,
+        brightness = is_light and 1.12 or 0.95,
+        vibrancy = is_light and 0.18 or 0.22,
+        vibrancy_darkness = is_light and 0.05 or 0.14,
         acrylic = {
             refraction = 28,
             bulb = 72,
-            clarity = is_light and 0.28 or 0.30,
-            aberration = is_light and 0.022 or 0.020,
+            clarity = is_light and 0.28 or 0.26,
+            aberration = 0.022,
             tint = "rgba(" .. tint_rgb .. tint_alpha .. ")",
         },
     }
@@ -144,17 +144,18 @@ local function build_borders(is_light, palette)
     return {
         active_border = {
             colors = {
-                "rgba(ffffffa6)",
-                "rgba(" .. palette.primary .. "88)",
-                "rgba(ffffff73)",
+                "rgba(ffffffa8)",
+                "rgba(ffffff2e)",
+                "rgba(" .. palette.primary .. "8c)",
+                "rgba(ffffff80)",
             },
             angle = 45,
         },
         inactive_border = {
             colors = {
-                "rgba(ffffff45)",
-                "rgba(" .. palette.surface .. "4d)",
-                "rgba(ffffff33)",
+                "rgba(ffffff42)",
+                "rgba(" .. palette.surface .. "55)",
+                "rgba(ffffff2b)",
             },
             angle = 45,
         },
@@ -192,21 +193,21 @@ local function build_glow(use_acrylic, is_light)
 
     return {
         enabled = true,
-        range = 20,
+        range = 22,
         render_power = 3,
         color = {
             colors = {
-                "rgba(ffffff44)",
-                "rgba(ffffff0d)",
-                "rgba(ffffff2e)",
+                "rgba(ffffff58)",
+                "rgba(ffffff12)",
+                "rgba(ffffff3a)",
             },
             angle = 45,
         },
         color_inactive = {
             colors = {
-                "rgba(ffffff24)",
+                "rgba(ffffff29)",
                 "rgba(ffffff08)",
-                "rgba(ffffff18)",
+                "rgba(ffffff1c)",
             },
             angle = 45,
         },
