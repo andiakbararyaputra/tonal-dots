@@ -291,6 +291,7 @@ battery_discharging = [ "~/.config/noctalia/hooks/power-profile.sh" ]
 battery_percentage_changed = [ "~/.config/noctalia/hooks/battery-threshold.sh" ]
 battery_plugged = [ "~/.config/noctalia/hooks/power-profile.sh" ]
 colors_changed = [ "~/.config/noctalia/hooks/sync-visualizer-colors.sh", "~/.config/noctalia/hooks/sync-glass-colors.sh" ]
+theme_mode_changed = [ "~/.config/noctalia/hooks/sync-glass-colors.sh" ]
 
 [notification]
 background_opacity = 0.56
@@ -375,7 +376,7 @@ memory_poll_seconds = 3.0
 network_poll_seconds = 5.0
 
 [theme]
-mode = "light"
+mode = "dark"
 source = "wallpaper"
 wallpaper_scheme = "m3-tonal-spot"
 
