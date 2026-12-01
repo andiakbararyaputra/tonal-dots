@@ -73,11 +73,11 @@ local function build_blur_config(use_acrylic, is_light, palette)
         return {
             enabled = true,
             variant = VARIANT_KAWASE,
-            size = 6,
-            passes = 3,
+            size = 5,
+            passes = 2,
             ignore_opacity = true,
             new_optimizations = true,
-            special = true,
+            special = false,
             popups = true,
             popups_ignorealpha = 0.15,
             noise = 0.012,
@@ -96,11 +96,11 @@ local function build_blur_config(use_acrylic, is_light, palette)
     return {
         enabled = true,
         variant = VARIANT_ACRYLIC,
-        size = 10,
-        passes = 4,
+        size = 7,
+        passes = 2,
         ignore_opacity = true,
         new_optimizations = true,
-        special = true,
+        special = false,
         popups = true,
         popups_ignorealpha = 0.15,
         noise = is_light and 0.012 or 0.014,
@@ -170,8 +170,8 @@ local function build_glow(use_acrylic, is_light)
     if is_light then
         return {
             enabled = true,
-            range = 22,
-            render_power = 3,
+            range = 12,
+            render_power = 2,
             color = {
                 colors = {
                     "rgba(ffffff78)",
@@ -193,8 +193,8 @@ local function build_glow(use_acrylic, is_light)
 
     return {
         enabled = true,
-        range = 22,
-        render_power = 3,
+        range = 12,
+        render_power = 2,
         color = {
             colors = {
                 "rgba(ffffff58)",
