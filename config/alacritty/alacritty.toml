@@ -1,5 +1,5 @@
 [general]
-import = ["~/.config/alacritty/themes/noctalia.toml"]
+import = ["~/.config/alacritty/themes/noctalia.toml", "~/.local/state/noctalia/alacritty-mode.toml"]
 working_directory = "None"
 live_config_reload = true
 
@@ -14,7 +14,6 @@ decorations = "Full"
 opacity = 0.64
 title = "Alacritty@CachyOS"
 class = { instance = "Alacritty", general = "Alacritty" }
-decorations_theme_variant = "Dark"
 
 [scrolling]
 history = 10000

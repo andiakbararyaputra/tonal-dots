@@ -4,6 +4,9 @@
 set -euo pipefail
 
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/noctalia"
+
+mkdir -p "$state_dir"
 
 detect_mode() {
     local mode=""
@@ -60,32 +63,32 @@ kv_dir="$config_home/Kvantum"
 kv_conf="$kv_dir/kvantum.kvconfig"
 kv_theme="KvMojave#"
 [[ "$mode" == "light" ]] && kv_theme="KvMojaveLight#"
-if [[ -d "$kv_dir/$kv_theme" && -w "$kv_conf" ]]; then
-    if ! grep -qxF "theme=$kv_theme" "$kv_conf"; then
+if [[ -d "$kv_dir/$kv_theme" ]]; then
+    if [[ ! -f "$kv_conf" ]]; then
+        printf '[General]\ntheme=%s\n' "$kv_theme" > "$kv_conf"
+    elif [[ -w "$kv_conf" ]] && ! grep -qxF "theme=$kv_theme" "$kv_conf"; then
         if grep -q '^theme=' "$kv_conf"; then
-            sed "s|^theme=.*|theme=$kv_theme|" "$kv_conf" > "${kv_conf}.tmp" && cat "${kv_conf}.tmp" > "$kv_conf" && rm -f "${kv_conf}.tmp"
+            sed "s|^theme=.*|theme=$kv_theme|" "$kv_conf" > "${kv_conf}.tmp" && mv -f "${kv_conf}.tmp" "$kv_conf"
         else
             printf 'theme=%s\n' "$kv_theme" >> "$kv_conf"
         fi
     fi
 fi
 
-# 3. Sync Foot initial-color-theme
-foot_ini="$config_home/foot/foot.ini"
-if [[ -w "$foot_ini" ]] && grep -q '^initial-color-theme=' "$foot_ini"; then
-    if ! grep -qxF "initial-color-theme=$mode" "$foot_ini"; then
-        sed "s|^initial-color-theme=.*|initial-color-theme=$mode|" "$foot_ini" > "${foot_ini}.tmp" && cat "${foot_ini}.tmp" > "$foot_ini" && rm -f "${foot_ini}.tmp"
-    fi
+# 3. Sync Foot initial-color-theme in state dir (included by foot.ini)
+foot_state="$state_dir/foot-mode.ini"
+foot_content="initial-color-theme=$mode"
+if [[ ! -f "$foot_state" ]] || [[ "$(<"$foot_state")" != "$foot_content" ]]; then
+    printf '%s\n' "$foot_content" > "${foot_state}.tmp" && mv -f "${foot_state}.tmp" "$foot_state"
 fi
 
-# 4. Sync Alacritty decorations_theme_variant (live_config_reload = true)
-alacritty_toml="$config_home/alacritty/alacritty.toml"
+# 4. Sync Alacritty decorations_theme_variant in state dir (imported by alacritty.toml)
+alacritty_state="$state_dir/alacritty-mode.toml"
 alacritty_variant="Dark"
 [[ "$mode" == "light" ]] && alacritty_variant="Light"
-if [[ -w "$alacritty_toml" ]] && grep -q '^decorations_theme_variant = ' "$alacritty_toml"; then
-    if ! grep -qxF "decorations_theme_variant = \"$alacritty_variant\"" "$alacritty_toml"; then
-        sed "s|^decorations_theme_variant = .*|decorations_theme_variant = \"$alacritty_variant\"|" "$alacritty_toml" > "${alacritty_toml}.tmp" && cat "${alacritty_toml}.tmp" > "$alacritty_toml" && rm -f "${alacritty_toml}.tmp"
-    fi
+alacritty_content=$'[window]\ndecorations_theme_variant = "'"$alacritty_variant"$'"'
+if [[ ! -f "$alacritty_state" ]] || [[ "$(<"$alacritty_state")" != "$alacritty_content" ]]; then
+    printf '%s\n' "$alacritty_content" > "${alacritty_state}.tmp" && mv -f "${alacritty_state}.tmp" "$alacritty_state"
 fi
 
 # 5. Refresh Hyprland liquid glass shader, tint, rim borders, and inner glow
