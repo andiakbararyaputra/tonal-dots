@@ -2,12 +2,14 @@
 ui_scale = 1.20
 
 [bar.default]
-background_opacity = 0.45
+background_opacity = 0.42
+border = "outline_variant"
+border_width = 1.0
 capsule = true
 capsule_border = "outline_variant"
 capsule_border_width = 1.0
 capsule_fill = "surface_container"
-capsule_opacity = 0.55
+capsule_opacity = 0.50
 center = [ "workspaces" ]
 compositor_blur = true
 concave_edge_corners = false
@@ -28,7 +30,7 @@ thickness = 35
     fill = "surface_container"
     id = "g2"
     members = [ "notifications", "network", "battery" ]
-    opacity = 0.55
+    opacity = 0.50
     padding = 8.0
     widget_spacing = 10
 
@@ -39,6 +41,7 @@ font_family = "Adwaita Sans"
 launch_apps_as_systemd_services = true
 polkit_agent = true
 settings_show_advanced = true
+settings_window_translucent = true
 
     [shell.greeter_sync]
     auto_sync = true
@@ -287,7 +290,19 @@ pre_action_fade_seconds = 2.0
 battery_discharging = [ "~/.config/noctalia/hooks/power-profile.sh" ]
 battery_percentage_changed = [ "~/.config/noctalia/hooks/battery-threshold.sh" ]
 battery_plugged = [ "~/.config/noctalia/hooks/power-profile.sh" ]
-colors_changed = [ "~/.config/noctalia/hooks/sync-visualizer-colors.sh" ]
+colors_changed = [ "~/.config/noctalia/hooks/sync-visualizer-colors.sh", "~/.config/noctalia/hooks/sync-glass-colors.sh" ]
+
+[notification]
+background_opacity = 0.68
+border = true
+border_color = "outline_variant"
+border_width = 1.0
+
+[osd]
+background_opacity = 0.68
+border = true
+border_color = "outline_variant"
+border_width = 1.0
 
 [desktop_widgets]
 enabled = true
