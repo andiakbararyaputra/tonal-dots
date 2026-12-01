@@ -8,6 +8,7 @@
 local PLAYING_FILE     = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/hypr-pip-playing"
 local STATE_FILE       = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/hypr-pip-state"
 local PIP_HEIGHT       = 0.25 -- fraction of monitor height
+local PIP_SCALES       = { 0.20, 0.25, 0.35 }
 local IDLE_SIZE        = { w = 0.768, h = 0.769 } -- fractions of the monitor
 local SKIP_WS          = { gaming = true }
 local NATIVE_PIP_CLASS = "^(firefox|zen)" -- Ctrl+Shift+] opens the browser's own PiP
@@ -90,15 +91,20 @@ local function find_video(ws_id, mon)
     return best, best_kind
 end
 
-local function pip_box(mon, aspect, min_w, idle, corner)
+local function cancel_timer(t)
+    if t then t:set_enabled(false) end
+end
+
+local function pip_box(mon, aspect, min_w, idle, corner, scale_idx)
     local mw, mh = mon.width / mon.scale, mon.height / mon.scale
     local res    = mon.reserved or {}
     local pw, ph
     if idle then
         pw, ph = math.floor(mw * IDLE_SIZE.w), math.floor(mh * IDLE_SIZE.h)
     else
-        ph = math.floor(math.max(150, mh * PIP_HEIGHT))
-        pw = math.floor(math.min(mw * 0.4, ph * aspect))
+        local frac = PIP_SCALES[scale_idx or 2] or PIP_HEIGHT
+        ph = math.floor(math.max(150, mh * frac))
+        pw = math.floor(math.min(mw * 0.55, ph * aspect))
     end
     if min_w and min_w > pw then
         pw, ph = min_w, math.floor(min_w / aspect)
@@ -125,10 +131,11 @@ local function is_idle(mon)
     return true
 end
 
-local function place_pip(win, mon, aspect, min_w)
-    local idle = is_idle(mon)
+local function place_pip(win, mon, aspect, min_w, force_small)
+    local idle = (not force_small) and is_idle(mon) or false
     local corner = saved and saved.corner or false
-    local pw, ph, x, y = pip_box(mon, aspect, min_w, idle, corner)
+    local scale_idx = saved and saved.scale_idx or 2
+    local pw, ph, x, y = pip_box(mon, aspect, min_w, idle, corner, scale_idx)
     hl.dispatch(hl.dsp.window.resize({ x = pw, y = ph, window = win }))
     hl.dispatch(hl.dsp.window.move({ x = x, y = y, relative = false, window = win }))
     if not saved then return end
@@ -136,11 +143,12 @@ local function place_pip(win, mon, aspect, min_w)
 
     -- Apps with a minimum width (Firefox: 500) end up wider once they ack; refit keeping aspect
     local s, addr = saved, win.address
+    cancel_timer(fixup_timer)
     fixup_timer = hl.timer(function()
         local cur = saved == s and hl.get_window("address:" .. addr)
         if not cur or cur.size.x <= pw then return end
         s.min_w = cur.size.x
-        local npw, nph, nx, ny = pip_box(mon, aspect, s.min_w, idle, s.corner)
+        local npw, nph, nx, ny = pip_box(mon, aspect, s.min_w, idle, s.corner, s.scale_idx)
         hl.dispatch(hl.dsp.window.resize({ x = npw, y = nph, window = cur }))
         hl.dispatch(hl.dsp.window.move({ x = nx, y = ny, relative = false, window = cur }))
     end, { timeout = 300, type = "oneshot" })
@@ -206,6 +214,7 @@ local function adopt_native(p)
     local s, addr = n.s, p.address
 
     -- Let window rules settle before placing it
+    cancel_timer(fixup_timer)
     fixup_timer = hl.timer(function()
         local pip = hl.get_window("address:" .. addr)
         if not pip then return end
@@ -244,7 +253,10 @@ end
 
 -- Window events fire before the window is fully placed, so check a moment later
 local function relayout_soon()
-    if saved then relayout_timer = hl.timer(relayout, { timeout = 150, type = "oneshot" }) end
+    if saved then
+        cancel_timer(relayout_timer)
+        relayout_timer = hl.timer(relayout, { timeout = 150, type = "oneshot" })
+    end
 end
 
 local function restore()
@@ -295,7 +307,7 @@ for _, m in ipairs(hl.get_monitors()) do
 end
 
 -- Config reloads reset Lua state, so carry the active PiP over through a file
-local NUM_KEYS = { ws_id = true, fs = true, fsc = true, aspect = true, min_w = true, x = true, y = true }
+local NUM_KEYS = { ws_id = true, fs = true, fsc = true, aspect = true, min_w = true, scale_idx = true, x = true, y = true }
 
 hl.on("config.unload", function()
     if not saved then return end
@@ -343,6 +355,7 @@ if resumed then
     if target and target.pinned then
         saved = resumed
         -- Window rules re-apply after the reload and re-center floating windows
+        cancel_timer(fixup_timer)
         fixup_timer = hl.timer(function()
             local win = saved == resumed and hl.get_window("address:" .. (resumed.pip_address or resumed.address))
             if not win then return end
@@ -443,14 +456,21 @@ on_change()
 
 hl.bind("SUPER + SHIFT + P", function()
     if saved then
-        hl.dispatch(hl.dsp.focus({ workspace = ws_selector(saved) }))
+        local win = pip_window()
+        local mon = (win and win.monitor) or hl.get_active_monitor()
+        local active_ws = mon and hl.get_active_workspace(mon)
+        if active_ws and active_ws.id == saved.ws_id then
+            restore()
+        else
+            hl.dispatch(hl.dsp.focus({ workspace = ws_selector(saved) }))
+        end
         return
     end
     local w = hl.get_active_window()
     if w and w.mapped and not w.hidden and not w.pinned and w.monitor and not is_pip_title(w.title) then
         make_shrink(w, w.monitor)
     end
-end, { desc = "[PiP] Pin window as PiP (or jump to PiP workspace)" })
+end, { desc = "[PiP] Pin window as PiP (or return/jump to PiP workspace)" })
 
 hl.bind("SUPER + ALT + P", function()
     if not saved then return end
@@ -459,5 +479,58 @@ hl.bind("SUPER + ALT + P", function()
     saved.corner = not saved.corner
     place_pip(win, win.monitor, saved.aspect or (win.size.x / math.max(1, win.size.y)), saved.min_w)
 end, { desc = "[PiP] Toggle PiP position (center / corner)" })
+
+hl.bind("SUPER + CTRL + P", function()
+    if not saved then return end
+    local win = pip_window()
+    if not win or not win.monitor then return end
+    saved.scale_idx = ((saved.scale_idx or 2) % #PIP_SCALES) + 1
+    place_pip(win, win.monitor, saved.aspect or (win.size.x / math.max(1, win.size.y)), saved.min_w, true)
+end, { desc = "[PiP] Cycle PiP size (small / medium / large)" })
+
+hl.bind("SUPER + ALT + M", function()
+    if not saved then return end
+    local win = pip_window()
+    local pid = win and win.pid
+    if not pid or pid <= 1 then return end
+    local cmd = string.format([[sh -c '
+target=%d
+command -v pactl >/dev/null && command -v jq >/dev/null || exit 0
+has_ancestor() {
+    local p=$1 pp
+    while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null; do
+        [ "$p" -eq "$target" ] && return 0
+        pp=$(awk "/^PPid:/{print \$2; exit}" "/proc/$p/status" 2>/dev/null)
+        [ -z "$pp" ] || [ "$pp" -eq "$p" ] && break
+        p=$pp
+    done
+    return 1
+}
+ids=""
+for pair in $(pactl -f json list sink-inputs 2>/dev/null | jq -r --argjson cs "$(pactl -f json list clients 2>/dev/null || echo "[]")" "(\$cs | map({key: (.index|tostring), value: (.properties[\"application.process.id\"] // .properties[\"pipewire.sec.pid\"])}) | from_entries) as \$p | .[] | \"\(.index):\(\$p[.client|tostring] // \"\")\"" 2>/dev/null); do
+    id=${pair%%:*}
+    cpid=${pair#*:}
+    if has_ancestor "$cpid"; then
+        ids="$ids $id"
+    fi
+done
+if [ -z "$ids" ]; then
+    noctalia msg notification-show "PiP Audio" "No active audio stream" >/dev/null 2>&1
+    exit 0
+fi
+for id in $ids; do
+    pactl set-sink-input-mute "$id" toggle >/dev/null 2>&1
+done
+first=${ids%% *}
+[ -z "$first" ] && first=${ids# }
+muted=$(pactl -f json list sink-inputs 2>/dev/null | jq -r ".[] | select(.index == ${first}) | .mute" 2>/dev/null)
+if [ "$muted" = "true" ]; then
+    noctalia msg notification-show "PiP Audio" "Muted" >/dev/null 2>&1
+else
+    noctalia msg notification-show "PiP Audio" "Unmuted" >/dev/null 2>&1
+fi
+' >/dev/null 2>&1]], pid)
+    hl.exec_cmd(cmd)
+end, { desc = "[PiP] Mute / unmute PiP audio" })
 
 return M

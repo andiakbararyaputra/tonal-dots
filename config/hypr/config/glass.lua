@@ -236,9 +236,9 @@ function M.is_active()
     return M.is_enabled() and not (gaming_bypass or file_exists(GAMEMODE_FILE))
 end
 
-function M.apply(reload_palette)
-    if file_exists(GAMEMODE_FILE) then
-        gaming_bypass = true
+function M.apply(reload_palette, from_bypass)
+    if not from_bypass then
+        gaming_bypass = file_exists(GAMEMODE_FILE)
     end
     local palette = load_palette(reload_palette == true)
     local is_light = hex_luma(palette.surface) >= 0.5
@@ -266,7 +266,7 @@ end
 
 function M.set_gaming_bypass(flag)
     gaming_bypass = (flag == true)
-    M.apply(false)
+    M.apply(false, true)
 end
 
 function M.toggle()

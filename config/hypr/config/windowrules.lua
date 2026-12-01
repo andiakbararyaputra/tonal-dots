@@ -69,8 +69,8 @@ hl.window_rule({
     float = true,
     size = { "max(monitor_w, monitor_h)*0.50", "min(monitor_w, monitor_h)*0.55" },
     move = {
-        "max(20, min(cursor_x - (window_w*0.50), monitor_w - window_w + 20))", -- X axis clamping
-        "max(20, min(cursor_y - 50, monitor_h - window_h + 20))" -- Y axis clamping
+        "max(20, min(cursor_x - (window_w*0.50), monitor_w - window_w - 20))", -- X axis clamping
+        "max(20, min(cursor_y - 50, monitor_h - window_h - 20))" -- Y axis clamping
     },
 })
 
@@ -79,7 +79,7 @@ local terminals = "^(kitty|foot|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce
 
 hl.window_rule({ match = { class = "^(firefox|zen|google-chrome|chromium)$" }, opacity = "1.0 override", no_glow = true })
 hl.window_rule({ match = { class = terminals }, opacity = "1.0 override" }) -- Override opacity in favor of terminal settings for opacity. If your terminal doesn't support transparency, you can remove this rule.
-hl.window_rule({ match = { class = "^(mpv|org.kde.haruna|.*plex.*|org\\.kde\\.gwenview|.*vlc.*|com-nuvio-app-MainKt|[Hh]ayase)$" }, opacity = "1.0 override", no_glow = true })
+hl.window_rule({ match = { class = "^(mpv|org\\.kde\\.haruna|.*plex.*|org\\.kde\\.gwenview|.*vlc.*|com-nuvio-app-MainKt|[Hh]ayase)$" }, opacity = "1.0 override", no_glow = true })
 hl.window_rule({ match = { class = "^(com-nuvio-app-MainKt|[Hh]ayase)$" }, content = "video" })
 -- Native-translucent apps (Kvantum/Qt, themed GTK3/GTK4, Noctalia Settings) keep crisp text while active
 local nativeGlassApps = "^(org\\.kde\\.dolphin|org\\.kde\\.ark|kvantummanager|qt[56]ct|org\\.gnome\\.TextEditor|org\\.gnome\\.Calculator|org\\.gnome\\.Nautilus|nwg-look|org\\.pulseaudio\\.pavucontrol|blueman-manager|nm-connection-editor|[Xx]dg-desktop-portal-gtk|(dev\\.)?noctalia\\.Noctalia(\\.Settings)?)$"
@@ -88,7 +88,7 @@ hl.window_rule({ match = { class = nativeGlassApps }, opacity = "1.0 override 0.
 -- Float Utility Windows
 local floatApps = {
     { class = "^(kvantummanager|qt[56]ct|nwg-look)$" },
-    { class = "^(org.pulseaudio.pavucontrol|blueman-manager|nm-applet|nm-connection-editor)$" },
+    { class = "^(org\\.pulseaudio\\.pavucontrol|blueman-manager|nm-applet|nm-connection-editor)$" },
     { title = "^(Winetricks.*|Protontricks.*)$" },
 }
 for _, m in ipairs(floatApps) do hl.window_rule({ match = m, float = true }) end

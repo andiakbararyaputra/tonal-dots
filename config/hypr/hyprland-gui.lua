@@ -7,16 +7,6 @@ hl.env("HYPRCURSOR_SIZE", "24")
 
 -- Settings
 hl.config({
-    general = {
-        col = {
-            active_border = {
-                colors = {"rgba(77767bff)", "rgba(77767bff)"},
-                angle = 45,
-            },
-            inactive_border = "0xff000000",
-        },
-        gaps_out = 8,
-    },
     gestures = {
         workspace_swipe_invert = true,
     },
