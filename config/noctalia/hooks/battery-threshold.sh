@@ -14,11 +14,21 @@ previous=""
 [[ -r "$state_file" ]] && previous="$(<"$state_file")"
 printf '%s\n' "$percent" > "$state_file"
 
-[[ "$battery_state" == "discharging" ]] || exit 0
 [[ "$previous" =~ ^[0-9]+$ ]] || exit 0
 
-if (( previous >= 10 && percent < 10 )); then
-    notify-send -u critical -i battery-caution "Battery critical" "Battery is at ${percent}%. Plug in now."
-elif (( previous >= 20 && percent < 20 )); then
-    notify-send -u normal -i battery-low "Battery low" "Battery is at ${percent}%."
-fi
+case "$battery_state" in
+    discharging)
+        if (( previous >= 5 && percent < 5 )); then
+            notify-send -u critical -i battery-empty "Battery critically low" "Battery is at ${percent}%. Save your work and plug in now."
+        elif (( previous >= 10 && percent < 10 )); then
+            notify-send -u critical -i battery-caution "Battery critical" "Battery is at ${percent}%. Plug in now."
+        elif (( previous >= 20 && percent < 20 )); then
+            notify-send -u normal -i battery-low "Battery low" "Battery is at ${percent}%."
+        fi
+        ;;
+    charging|full|fully-charged)
+        if (( previous < 100 && percent == 100 )); then
+            notify-send -u low -i battery-full-charged "Battery full" "Battery reached 100%. You can unplug the charger."
+        fi
+        ;;
+esac
