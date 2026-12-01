@@ -86,8 +86,11 @@ local function load_rects()
 end
 
 local function overlaps(w, r)
-    local x, y = w.at.x, w.at.y
-    local ww, wh = w.size.x, w.size.y
+    local at, sz = w.at, w.size
+    if type(at) ~= "table" or type(sz) ~= "table" then return false end
+    local x, y = at.x, at.y
+    local ww, wh = sz.x, sz.y
+    if not x or not y or not ww or not wh then return false end
     return x < r.x + r.w and x + ww > r.x and y < r.y + r.h and y + wh > r.y
 end
 
@@ -114,8 +117,8 @@ local function update_float_watcher(has_floating)
 end
 
 evaluate = function(force)
-    local monitors = hl.get_monitors()
-    local windows = hl.get_windows()
+    local monitors = hl.get_monitors() or {}
+    local windows = hl.get_windows() or {}
     local entries = {}
     local has_floating = false
 
@@ -126,11 +129,13 @@ evaluate = function(force)
             local hit = true
             if rect then
                 local visible = {}
-                if m.active_workspace then
-                    visible[m.active_workspace.id] = true
+                local active_ws = m.active_workspace
+                if active_ws and active_ws.id ~= nil then
+                    visible[active_ws.id] = true
                 end
-                if m.active_special_workspace then
-                    visible[m.active_special_workspace.id] = true
+                local special_ws = m.active_special_workspace
+                if special_ws and special_ws.id ~= nil then
+                    visible[special_ws.id] = true
                 end
 
                 local abs = {
@@ -141,7 +146,8 @@ evaluate = function(force)
                 }
                 hit = false
                 for _, w in ipairs(windows) do
-                    if w.mapped and not w.hidden and w.workspace and visible[w.workspace.id] then
+                    local ws = w.workspace
+                    if w.mapped and not w.hidden and ws and ws.id ~= nil and visible[ws.id] then
                         if w.floating then
                             has_floating = true
                         end
