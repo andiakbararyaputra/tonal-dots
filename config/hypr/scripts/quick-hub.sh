@@ -3,6 +3,104 @@
 set -euo pipefail
 
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+
+battery_summary() {
+    local bat cap="" status="" power_now="" w_str="" tag=""
+    for bat in /sys/class/power_supply/BAT*; do
+        [[ -d "$bat" ]] || continue
+        [[ -r "$bat/capacity" ]] && cap="$(<"$bat/capacity")"
+        [[ -r "$bat/status" ]] && status="$(<"$bat/status")"
+        if [[ -r "$bat/power_now" ]]; then
+            power_now="$(<"$bat/power_now")"
+            if [[ "$power_now" =~ ^[0-9]+$ ]] && (( power_now > 0 )); then
+                w_str=" $(( power_now / 1000000 )).$(( (power_now % 1000000) / 100000 ))W"
+            fi
+        fi
+        case "$status" in
+            Charging) tag=" +" ;;
+            Full) tag=" =" ;;
+        esac
+        if [[ -n "$cap" ]]; then
+            printf '%s%%%s%s\n' "$cap" "$tag" "$w_str"
+            return 0
+        fi
+    done
+    printf 'AC\n'
+}
+
+edp_refresh_label() {
+    local hz
+    hz="$(hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.name == "eDP-1") | (.refreshRate | round | tostring) + "Hz"' 2>/dev/null | head -n1 || true)"
+    printf '%s\n' "${hz:-off}"
+}
+
+toggle_refresh_rate() {
+    command -v jq >/dev/null || exit 0
+    local info hz scale target label
+    info="$(hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.name == "eDP-1") | "\(.refreshRate) \(.scale)"' 2>/dev/null | head -n1 || true)"
+    [[ -n "$info" ]] || {
+        noctalia msg notification-show "Display" "eDP-1 is not active" >/dev/null 2>&1 || true
+        exit 0
+    }
+    hz="${info%% *}"
+    scale="${info#* }"
+    scale="${scale:-1.5}"
+    if awk "BEGIN { exit !($hz < 54) }" 2>/dev/null; then
+        target="1920x1080@60.02"
+        label="60Hz"
+    else
+        target="1920x1080@48.03"
+        label="48Hz (Battery Saver)"
+    fi
+    hyprctl keyword monitor "eDP-1,${target},auto,${scale}" >/dev/null 2>&1
+    noctalia msg notification-show "Display" "eDP-1 set to ${label}" >/dev/null 2>&1 || true
+}
+
+switch_monitor_layout() {
+    command -v jq >/dev/null || exit 0
+    local edp ext menu choice
+    edp="$(hyprctl monitors all -j 2>/dev/null | jq -r '[.[] | select(.name | startswith("eDP")) | .name][0] // "eDP-1"' 2>/dev/null || echo "eDP-1")"
+    ext="$(hyprctl monitors all -j 2>/dev/null | jq -r '[.[] | select(.name | startswith("eDP") | not) | .name][0] // ""' 2>/dev/null || true)"
+
+    if [[ -n "$ext" ]]; then
+        menu=$(printf '%s\n' \
+            "Laptop Only ($edp)" \
+            "External Only ($ext)" \
+            "Extend — External Right ($ext)" \
+            "Mirror — $ext Mirrors $edp" \
+            "Auto / Reset Monitors")
+    else
+        menu=$(printf '%s\n' \
+            "Laptop Only ($edp)" \
+            "Auto / Reset Monitors")
+    fi
+
+    choice="$(printf '%s\n' "$menu" | noctalia dmenu -p "Monitor Layout" || true)"
+    [[ -n "$choice" ]] || exit 0
+
+    case "$choice" in
+        "Laptop Only "*)
+            hyprctl keyword monitor "${edp},preferred,auto,auto" >/dev/null 2>&1
+            [[ -n "$ext" ]] && hyprctl keyword monitor "${ext},disable" >/dev/null 2>&1 || true
+            ;;
+        "External Only "*)
+            hyprctl keyword monitor "${ext},preferred,auto,auto" >/dev/null 2>&1
+            hyprctl keyword monitor "${edp},disable" >/dev/null 2>&1
+            ;;
+        "Extend "*)
+            hyprctl keyword monitor "${edp},preferred,0x0,auto" >/dev/null 2>&1
+            hyprctl keyword monitor "${ext},preferred,auto-right,auto" >/dev/null 2>&1
+            ;;
+        "Mirror "*)
+            hyprctl keyword monitor "${edp},preferred,0x0,auto" >/dev/null 2>&1
+            hyprctl keyword monitor "${ext},preferred,auto,auto,mirror,${edp}" >/dev/null 2>&1
+            ;;
+        "Auto / Reset Monitors")
+            hyprctl reload >/dev/null 2>&1
+            ;;
+    esac
+}
 
 switch_audio_sink() {
     command -v pactl >/dev/null && command -v jq >/dev/null || exit 0
@@ -17,6 +115,28 @@ switch_audio_sink() {
     [[ -n "$selected" ]] || exit 0
     sink_name="${selected##*$'\t'}"
     [[ -n "$sink_name" ]] && pactl set-default-sink "$sink_name"
+}
+
+switch_audio_source() {
+    command -v pactl >/dev/null && command -v jq >/dev/null || exit 0
+    local default_source selected source_name
+    default_source="$(pactl get-default-source 2>/dev/null || true)"
+    selected="$(
+        pactl -f json list sources 2>/dev/null |
+            jq -r --arg def "$default_source" \
+                '.[] | select((.monitor_source // "") == "" and (.name | endswith(".monitor") | not)) | (if .name == $def then "* " else "  " end) + (.description // .name) + "\t" + .name' |
+            noctalia dmenu -p "Audio Input" || true
+    )"
+    [[ -n "$selected" ]] || exit 0
+    source_name="${selected##*$'\t'}"
+    [[ -n "$source_name" ]] && pactl set-default-source "$source_name"
+}
+
+reload_and_sync() {
+    [[ -x "$config_home/noctalia/hooks/power-profile.sh" ]] && "$config_home/noctalia/hooks/power-profile.sh" >/dev/null 2>&1 || true
+    [[ -x "$config_home/noctalia/hooks/sync-glass-colors.sh" ]] && "$config_home/noctalia/hooks/sync-glass-colors.sh" >/dev/null 2>&1 || true
+    hyprctl reload >/dev/null 2>&1 || true
+    noctalia msg notification-show "Desktop Synced" "Hooks and Hyprland reloaded" >/dev/null 2>&1 || true
 }
 
 format_keybinds() {
@@ -182,8 +302,13 @@ case "${1:-}" in
 esac
 
 power_profile="$(powerprofilesctl get 2>/dev/null || echo unknown)"
-dnd_status="$(noctalia msg notification-dnd-status 2>/dev/null || echo off)"
-theme_mode="$(noctalia msg theme-mode-get 2>/dev/null || echo dark)"
+bat_info="$(battery_summary)"
+edp_hz="$(edp_refresh_label)"
+dnd_status="$(noctalia msg notification-dnd-status 2>/dev/null | tr -d '[:space:]' || echo off)"
+theme_mode="$(noctalia msg theme-mode-get 2>/dev/null | tr -d '[:space:]' || echo dark)"
+wifi_status="$(noctalia msg wifi-status 2>/dev/null | tr -d '[:space:]' || echo unknown)"
+bt_status="$(noctalia msg bluetooth-status 2>/dev/null | tr -d '[:space:]' || echo unknown)"
+
 if [[ -f "$runtime_dir/tonal-gamemode-active" ]]; then
     gamemode_status="on"
 else
@@ -199,14 +324,20 @@ fi
 
 choice="$(
     printf '%s\n' \
-        "Power Profile [$power_profile] — Cycle" \
+        "Power Profile [$power_profile · $bat_info] — Cycle" \
+        "Refresh Rate eDP-1 [$edp_hz] — Toggle 60/48Hz" \
+        "Monitor Layout — Switch Display Mode" \
         "Gaming Mode [$gamemode_status] — Toggle" \
         "Liquid Glass [$glass_status] — Toggle" \
         "Do Not Disturb [$dnd_status] — Toggle" \
         "Caffeine — Toggle" \
         "Night Light — Toggle" \
         "Theme Mode [$theme_mode] — Toggle" \
+        "Wi-Fi [$wifi_status] — Toggle" \
+        "Bluetooth [$bt_status] — Toggle" \
         "Audio Output — Switch Sink" \
+        "Audio Input (Mic) — Switch Source" \
+        "Reload & Sync Desktop — Re-apply Hooks & Hyprland" \
         "Keybind Cheatsheet — Browse Shortcuts" |
         noctalia dmenu -p "Quick Hub" || true
 )"
@@ -214,13 +345,19 @@ choice="$(
 [[ -n "$choice" ]] || exit 0
 
 case "$choice" in
-    "Power Profile "*)  noctalia msg power-cycle ;;
-    "Gaming Mode "*)    hyprctl eval 'require("config.gamemode").toggle()' >/dev/null ;;
-    "Liquid Glass "*)   hyprctl eval 'require("config.glass").toggle()' >/dev/null ;;
-    "Do Not Disturb "*) noctalia msg notification-dnd-toggle ;;
-    "Caffeine "*)       noctalia msg caffeine-toggle ;;
-    "Night Light "*)    noctalia msg nightlight-force-toggle ;;
-    "Theme Mode "*)     noctalia msg theme-mode-toggle ;;
-    "Audio Output "*)   switch_audio_sink ;;
+    "Power Profile "*)      noctalia msg power-cycle ;;
+    "Refresh Rate "*)       toggle_refresh_rate ;;
+    "Monitor Layout "*)     switch_monitor_layout ;;
+    "Gaming Mode "*)        hyprctl eval 'require("config.gamemode").toggle()' >/dev/null ;;
+    "Liquid Glass "*)       hyprctl eval 'require("config.glass").toggle()' >/dev/null ;;
+    "Do Not Disturb "*)     noctalia msg notification-dnd-toggle ;;
+    "Caffeine "*)           noctalia msg caffeine-toggle ;;
+    "Night Light "*)        noctalia msg nightlight-force-toggle ;;
+    "Theme Mode "*)         noctalia msg theme-mode-toggle ;;
+    "Wi-Fi "*)              noctalia msg wifi-toggle ;;
+    "Bluetooth "*)          noctalia msg bluetooth-toggle ;;
+    "Audio Output "*)       switch_audio_sink ;;
+    "Audio Input "*)        switch_audio_source ;;
+    "Reload & Sync "*)      reload_and_sync ;;
     "Keybind Cheatsheet "*) show_keybinds ;;
 esac
