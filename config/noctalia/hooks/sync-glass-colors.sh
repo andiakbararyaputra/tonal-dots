@@ -95,3 +95,12 @@ fi
 if command -v hyprctl >/dev/null 2>&1; then
     hyprctl eval 'require("config.glass").refresh()' >/dev/null 2>&1 || true
 fi
+
+# 6. Restart xdg-desktop-portal-gtk when idle so GTK3 file dialogs pick up updated colors/CSS
+if command -v systemctl >/dev/null 2>&1 \
+    && systemctl --user is-active --quiet xdg-desktop-portal-gtk.service 2>/dev/null; then
+    if ! command -v hyprctl >/dev/null 2>&1 \
+        || ! hyprctl clients 2>/dev/null | grep -qi 'class:.*xdg-desktop-portal-gtk'; then
+        systemctl --user restart xdg-desktop-portal-gtk.service >/dev/null 2>&1 || true
+    fi
+fi

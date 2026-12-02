@@ -16,6 +16,10 @@ list {
     background-color: alpha(@view_bg_color, 0.54);
 }
 
+filechooser stack.view {
+    background-color: transparent;
+}
+
 .view:selected,
 .view:selected:focus,
 treeview.view:selected,
@@ -28,7 +32,7 @@ textview text selection,
 textview text selection:focus,
 flowbox flowboxchild:selected,
 row:selected {
-    background-color: alpha(@accent_bg_color, 0.28);
+    background-color: alpha(@accent_bg_color, 0.32);
     color: @view_fg_color;
 }
 
@@ -37,7 +41,7 @@ treeview.view:selected:hover,
 iconview.view:selected:hover,
 flowbox flowboxchild:selected:hover,
 row:selected:hover {
-    background-color: alpha(@accent_bg_color, 0.36);
+    background-color: alpha(@accent_bg_color, 0.40);
 }
 
 .view:selected:backdrop,
@@ -47,7 +51,7 @@ textview text:selected:backdrop,
 textview text selection:backdrop,
 flowbox flowboxchild:selected:backdrop,
 row:selected:backdrop {
-    background-color: alpha(@accent_bg_color, 0.18);
+    background-color: alpha(@accent_bg_color, 0.22);
     color: @view_fg_color;
 }
 
