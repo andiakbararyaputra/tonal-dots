@@ -6,14 +6,49 @@ dialog,
     background-color: alpha(@window_bg_color, 0.64);
 }
 
-.view,
+.view:not(:selected),
 textview,
-textview text,
-treeview.view,
-iconview.view,
+textview text:not(:selected),
+treeview.view:not(:selected),
+iconview.view:not(:selected),
 scrolledwindow > viewport,
 list {
     background-color: alpha(@view_bg_color, 0.62);
+}
+
+.view:selected,
+.view:selected:focus,
+treeview.view:selected,
+treeview.view:selected:focus,
+iconview.view:selected,
+iconview.view:selected:focus,
+textview text:selected,
+textview text:selected:focus,
+textview text selection,
+textview text selection:focus,
+flowbox flowboxchild:selected,
+row:selected {
+    background-color: alpha(@accent_bg_color, 0.34);
+    color: @view_fg_color;
+}
+
+.view:selected:hover,
+treeview.view:selected:hover,
+iconview.view:selected:hover,
+flowbox flowboxchild:selected:hover,
+row:selected:hover {
+    background-color: alpha(@accent_bg_color, 0.42);
+}
+
+.view:selected:backdrop,
+treeview.view:selected:backdrop,
+iconview.view:selected:backdrop,
+textview text:selected:backdrop,
+textview text selection:backdrop,
+flowbox flowboxchild:selected:backdrop,
+row:selected:backdrop {
+    background-color: alpha(@accent_bg_color, 0.22);
+    color: @view_fg_color;
 }
 
 headerbar,
@@ -44,18 +79,33 @@ frame > border {
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 20px rgba(0, 0, 0, 0.28);
 }
 
-button:not(.flat):not(.suggested-action):not(.destructive-action),
+button:not(.flat):not(.suggested-action):not(.destructive-action):not(:checked):not(:active),
 entry,
-notebook > header tab {
+notebook > header tab:not(:checked) {
     background-color: alpha(@card_bg_color, 0.62);
     border-radius: 14px;
     border: 1px solid rgba(255, 255, 255, 0.20);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
-button:not(.flat):not(.suggested-action):not(.destructive-action):hover,
-notebook > header tab:hover {
+button:not(.flat):not(.suggested-action):not(.destructive-action):not(:checked):not(:active):hover,
+notebook > header tab:not(:checked):hover {
     background-color: alpha(@card_bg_color, 0.76);
+}
+
+button:not(.flat):not(.suggested-action):not(.destructive-action):checked,
+button:not(.flat):not(.suggested-action):not(.destructive-action):active,
+notebook > header tab:checked {
+    background-color: alpha(@accent_bg_color, 0.28);
+    border-radius: 14px;
+    border: 1px solid alpha(@accent_bg_color, 0.42);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+button:not(.flat):not(.suggested-action):not(.destructive-action):checked:hover,
+button:not(.flat):not(.suggested-action):not(.destructive-action):active:hover,
+notebook > header tab:checked:hover {
+    background-color: alpha(@accent_bg_color, 0.36);
 }
 
 button.pill {
