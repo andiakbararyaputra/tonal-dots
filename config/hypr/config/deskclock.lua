@@ -3,15 +3,16 @@
 -- Evaluates window overlap in-process and only invokes Noctalia IPC when covered state changes.
 
 local DEBOUNCE_MS = 60
-local FLOAT_CHECK_MS = 1500
+local FLOAT_CHECK_MS = 2500
 
 local DEFAULT_RECTS = {
-    ["eDP-1"] = { x = 640 - 460 / 2, y = 210 - 200 / 2, w = 460, h = 200 },
-    ["HDMI-A-2"] = { x = 1920 - 920 / 2, y = 630 - 400 / 2, w = 920, h = 400 },
+    ["eDP-1"] = { x = 640 - 460 / 2, y = 210 - 200 / 2, w = 460, h = 200, pw = 1280, ph = 720 },
+    ["HDMI-A-2"] = { x = 1920 - 920 / 2, y = 630 - 400 / 2, w = 920, h = 400, pw = 3840, ph = 2160 },
 }
 
 local M = {}
 local rects = {}
+local alerted_ws = {}
 local last_payload = nil
 local debounce_timer = nil
 local float_timer = nil
@@ -57,12 +58,15 @@ local function parse_toml_rects(path)
     for _, w in pairs(widgets) do
         if w.type == "andiakbar/deskclock:clock" and type(w.output) == "string" then
             local bw, bh = w.box_width or 0, w.box_height or 0
-            if bw > 0 and bh > 0 then
+            local pw, ph = w.placement_width, w.placement_height
+            if bw > 0 and bh > 0 and not (pw and pw < bw) and not (ph and ph < bh) then
                 out[w.output] = {
                     x = (w.cx or 0) - bw / 2,
                     y = (w.cy or 0) - bh / 2,
                     w = bw,
                     h = bh,
+                    pw = pw,
+                    ph = ph,
                 }
             end
         end
@@ -75,14 +79,17 @@ local function load_rects()
     local state_home = os.getenv("XDG_STATE_HOME") or (home .. "/.local/state")
     local config_home = os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")
 
-    local found = parse_toml_rects(state_home .. "/noctalia/settings.toml")
-    if next(found) == nil then
-        found = parse_toml_rects(config_home .. "/noctalia/config.toml")
+    local merged = {}
+    for out, r in pairs(DEFAULT_RECTS) do
+        merged[out] = r
     end
-    if next(found) == nil then
-        found = DEFAULT_RECTS
+    for out, r in pairs(parse_toml_rects(config_home .. "/noctalia/config.toml")) do
+        merged[out] = r
     end
-    rects = found
+    for out, r in pairs(parse_toml_rects(state_home .. "/noctalia/settings.toml")) do
+        merged[out] = r
+    end
+    rects = merged
 end
 
 local function overlaps(w, r)
@@ -138,17 +145,28 @@ evaluate = function(force)
                     visible[special_ws.id] = true
                 end
 
+                local scale = (m.scale and m.scale > 0) and m.scale or 1
+                local mw = (m.width or 0) / scale
+                local mh = (m.height or 0) / scale
+                local sx, sy = 1, 1
+                if rect.pw and rect.pw > 0 and rect.ph and rect.ph > 0 and mw > 0 and mh > 0 then
+                    if math.abs(rect.pw - mw) > 4 or math.abs(rect.ph - mh) > 4 then
+                        sx = mw / rect.pw
+                        sy = mh / rect.ph
+                    end
+                end
+
                 local abs = {
-                    x = rect.x + (m.x or 0),
-                    y = rect.y + (m.y or 0),
-                    w = rect.w,
-                    h = rect.h,
+                    x = rect.x * sx + (m.x or 0),
+                    y = rect.y * sy + (m.y or 0),
+                    w = rect.w * sx,
+                    h = rect.h * sy,
                 }
                 hit = false
                 for _, w in ipairs(windows) do
                     local ws = w.workspace
                     if w.mapped and not w.hidden and ws and ws.id ~= nil and visible[ws.id] then
-                        if w.floating then
+                        if w.floating and not w.pinned then
                             has_floating = true
                         end
                         if overlaps(w, abs) then
@@ -181,6 +199,21 @@ local function schedule_eval()
     end
 end
 
+local function sync_status()
+    hl.exec_cmd((os.getenv("HOME") or "") .. "/.config/noctalia/hooks/sync-status.sh")
+end
+
+local function is_ws_visible(ws_id)
+    for _, m in ipairs(hl.get_monitors() or {}) do
+        local active = m.active_workspace
+        local special = m.active_special_workspace
+        if (active and active.id == ws_id) or (special and special.id == ws_id) then
+            return true
+        end
+    end
+    return false
+end
+
 function M.sync(force)
     if force == true then
         load_rects()
@@ -194,6 +227,7 @@ local EVENTS = {
     "workspace.active",
     "workspace.special_active",
     "workspace.move_to_monitor",
+    "window.active",
     "window.open",
     "window.close",
     "window.destroy",
@@ -202,6 +236,7 @@ local EVENTS = {
     "window.pin",
     "window.minimize",
     "window.update_state",
+    "window.update_rules",
     "monitor.added",
     "monitor.removed",
     "monitor.layout_changed",
@@ -211,10 +246,32 @@ for _, ev in ipairs(EVENTS) do
     hl.on(ev, schedule_eval)
 end
 
+for _, ev in ipairs({ "monitor.added", "monitor.removed", "monitor.layout_changed" }) do
+    hl.on(ev, sync_status)
+end
+
+hl.on("window.urgent", function(win)
+    if type(win) ~= "table" then return end
+    local ws = win.workspace
+    local id = ws and ws.id
+    if id ~= nil and not is_ws_visible(id) and not alerted_ws[id] then
+        alerted_ws[id] = true
+        hl.exec_cmd("noctalia msg workspace-alert-add " .. tostring(id))
+    end
+end)
+
+hl.on("workspace.active", function(ws)
+    if type(ws) == "table" and ws.id ~= nil and alerted_ws[ws.id] then
+        alerted_ws[ws.id] = nil
+        hl.exec_cmd("noctalia msg workspace-alert-clear " .. tostring(ws.id))
+    end
+end)
+
 -- Sync once shortly after load/reload so Noctalia receives current state
 M.init_timer = hl.timer(function()
     M.init_timer = nil
     M.sync(true)
+    sync_status()
 end, { timeout = 500, type = "oneshot" })
 
 return M
