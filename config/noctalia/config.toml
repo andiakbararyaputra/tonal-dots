@@ -21,7 +21,7 @@ capsule_opacity = 0.48
 center = [ "workspaces" ]
 compositor_blur = true
 concave_edge_corners = false
-end = [ "media", "tray", "privacy", "group:g2", "session" ]
+end = [ "media", "deskclock_status", "tray", "privacy", "group:g2", "session" ]
 margin_edge = 6
 margin_ends = 8
 radius_bottom_left = 18
@@ -304,6 +304,8 @@ battery_discharging = [ "~/.config/noctalia/hooks/power-profile.sh" ]
 battery_percentage_changed = [ "~/.config/noctalia/hooks/battery-threshold.sh" ]
 battery_plugged = [ "~/.config/noctalia/hooks/power-profile.sh" ]
 colors_changed = [ "~/.config/noctalia/hooks/sync-visualizer-colors.sh", "~/.config/noctalia/hooks/sync-glass-colors.sh" ]
+power_profile_changed = [ "~/.config/noctalia/hooks/sync-status.sh" ]
+started = [ "~/.config/noctalia/hooks/sync-status.sh" ]
 theme_mode_changed = [ "~/.config/noctalia/hooks/sync-glass-colors.sh" ]
 
 [notification]
@@ -432,6 +434,9 @@ type = "andiakbar/deskclock:primary"
 
 [widget.deskclock_secondary]
 type = "andiakbar/deskclock:secondary"
+
+[widget.deskclock_status]
+type = "andiakbar/deskclock:status"
 
 [widget.workspaces]
 active_pill_size = 2.5

@@ -3,21 +3,24 @@
 set -uo pipefail
 
 name="${1:-}"
+name="${name#file://}"
 [[ -n "$name" ]] || exit 0
 [[ "$name" == /* && -f "$name" ]] && { printf '%s\n' "$name"; exit 0; }
 
 lower="${name,,}"
 icon="$lower"
-appdirs=("$HOME/.local/share/applications" /usr/share/applications /var/lib/flatpak/exports/share/applications "$HOME/.local/share/flatpak/exports/share/applications")
+appdirs=()
+for d in "$HOME/.local/share/applications" /usr/share/applications /var/lib/flatpak/exports/share/applications "$HOME/.local/share/flatpak/exports/share/applications"; do
+    [[ -d "$d" ]] && appdirs+=("$d")
+done
 
 desktop=""
 for d in "${appdirs[@]}"; do
-    [[ -d "$d" ]] || continue
     for f in "$d/$name.desktop" "$d/$lower.desktop"; do
         [[ -f "$f" ]] && { desktop="$f"; break 2; }
     done
 done
-if [[ -z "$desktop" ]]; then
+if [[ -z "$desktop" ]] && ((${#appdirs[@]} > 0)); then
     while IFS= read -r candidate; do
         if grep -iqFx -e "StartupWMClass=$name" -e "Name=$name" "$candidate" 2>/dev/null; then
             desktop="$candidate"

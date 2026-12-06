@@ -21,6 +21,10 @@ entry = "bar-primary.luau"
 id = "secondary"
 entry = "bar-secondary.luau"
 
+[[widget]]
+id = "status"
+entry = "bar-status.luau"
+
 [[service]]
 id = "notifs"
 entry = "notifs.luau"

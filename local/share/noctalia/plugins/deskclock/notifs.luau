@@ -16,12 +16,20 @@ local RESOLVER = noctalia.pluginDir() .. "/resolve-icon.sh"
 
 local publish
 
+local PENDING_MAX = 64
+
 local function prunePending()
   local cutoff = noctalia.nowMs() - PENDING_TTL_MS
+  local count = 0
   for k, entry in pairs(pending) do
     if (entry.ts or 0) < cutoff then
       pending[k] = nil
+    else
+      count += 1
     end
+  end
+  if count >= PENDING_MAX then
+    pending = {}
   end
 end
 
@@ -47,6 +55,9 @@ local function resolveIcon(key, candidates, idx)
     return
   end
   noctalia.runAsync({ "bash", RESOLVER, c }, function(result)
+    if appInfo[key] == nil then
+      return
+    end
     local path = noctalia.string.trim(result.stdout or "")
     if iconCacheCount >= ICON_CACHE_MAX then
       iconCache = {}
