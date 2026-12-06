@@ -3,10 +3,13 @@
 -- then restores prior DND/caffeine/widgets/profile on exit without blocking Hyprland.
 
 local RUNTIME_DIR   = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
-local ACTIVE_FILE   = RUNTIME_DIR .. "/tonal-gamemode-active"
-local META_FILE     = RUNTIME_DIR .. "/tonal-gamemode-meta"
-local PREV_DND_FILE = RUNTIME_DIR .. "/tonal-gamemode-prev-dnd"
-local POWER_HOOK    = (os.getenv("HOME") or "") .. "/.config/noctalia/hooks/power-profile.sh"
+local ACTIVE_FILE        = RUNTIME_DIR .. "/tonal-gamemode-active"
+local META_FILE          = RUNTIME_DIR .. "/tonal-gamemode-meta"
+local PREV_DND_FILE      = RUNTIME_DIR .. "/tonal-gamemode-prev-dnd"
+local CAFFEINE_FILE      = RUNTIME_DIR .. "/tonal-caffeine-active"
+local PREV_CAFFEINE_FILE = RUNTIME_DIR .. "/tonal-gamemode-prev-caffeine"
+local POWER_HOOK         = (os.getenv("HOME") or "") .. "/.config/noctalia/hooks/power-profile.sh"
+local STATUS_HOOK        = (os.getenv("HOME") or "") .. "/.config/noctalia/hooks/sync-status.sh"
 
 local M = {}
 local active = false
@@ -70,6 +73,17 @@ function M.enter(manual, notify)
     if ok then
         glass.set_gaming_bypass(true)
     end
+    local prev_caffeine = file_exists(CAFFEINE_FILE) and "1" or "0"
+    local cf_prev = io.open(PREV_CAFFEINE_FILE, "w")
+    if cf_prev then
+        cf_prev:write(prev_caffeine, "\n")
+        cf_prev:close()
+    end
+    local cf = io.open(CAFFEINE_FILE, "w")
+    if cf then
+        cf:write("1\n")
+        cf:close()
+    end
     local notify_cmd = notify and "noctalia msg notification-show 'Gaming Mode' 'Enabled'; " or ""
     hl.exec_cmd(string.format(
         "sh -c %s >/dev/null 2>&1",
@@ -81,7 +95,8 @@ function M.enter(manual, notify)
             "noctalia msg notification-dnd-set on; " ..
             "noctalia msg caffeine-enable; " ..
             "noctalia msg desktop-widgets-hide; " ..
-            sh_quote(POWER_HOOK)
+            sh_quote(POWER_HOOK) .. "; " ..
+            sh_quote(STATUS_HOOK)
         )
     ))
 end
@@ -96,6 +111,21 @@ function M.leave(notify)
     if ok then
         glass.set_gaming_bypass(false)
     end
+    local restore_caffeine = true
+    local cf_prev = io.open(PREV_CAFFEINE_FILE, "r")
+    if cf_prev then
+        local v = (cf_prev:read("*l") or ""):match("^%s*(.-)%s*$")
+        cf_prev:close()
+        os.remove(PREV_CAFFEINE_FILE)
+        if v == "1" then
+            restore_caffeine = false
+        end
+    end
+    local caffeine_cmd = ""
+    if restore_caffeine then
+        os.remove(CAFFEINE_FILE)
+        caffeine_cmd = "noctalia msg caffeine-disable; "
+    end
     local notify_cmd = notify and "; noctalia msg notification-show 'Gaming Mode' 'Disabled'" or ""
     hl.exec_cmd(string.format(
         "sh -c %s >/dev/null 2>&1",
@@ -107,9 +137,10 @@ function M.leave(notify)
             "  rm -f " .. sh_quote(PREV_DND_FILE) .. "; " ..
             "fi; " ..
             "noctalia msg notification-dnd-set \"$prev\"; " ..
-            "noctalia msg caffeine-disable; " ..
+            caffeine_cmd ..
             "noctalia msg desktop-widgets-show; " ..
-            sh_quote(POWER_HOOK) ..
+            sh_quote(POWER_HOOK) .. "; " ..
+            sh_quote(STATUS_HOOK) ..
             notify_cmd
         )
     ))

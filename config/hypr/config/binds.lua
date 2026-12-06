@@ -121,8 +121,8 @@ hl.bind(mainMod .. " + SHIFT + Print", hl.dsp.exec_cmd(noctCall .. "annotate"), 
 
 -- Quick Toggles & Theming
 hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd(noctCall .. "power-cycle"), { desc = "[Toggle] Cycle power profile (saver / balanced / perf)" })
-hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(noctCall .. "caffeine-toggle"), { desc = "[Toggle] Toggle Caffeine (prevent sleep)" })
-hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(noctCall .. "notification-dnd-toggle"), { desc = "[Toggle] Toggle Do Not Disturb" })
+hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/quick-hub.sh --toggle-caffeine"), { desc = "[Toggle] Toggle Caffeine (prevent sleep)" })
+hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/quick-hub.sh --toggle-dnd"), { desc = "[Toggle] Toggle Do Not Disturb" })
 hl.bind(mainMod .. " + ALT + N",   hl.dsp.exec_cmd(noctCall .. "nightlight-force-toggle"), { desc = "[Toggle] Toggle Night Light (warm screen)" })
 hl.bind(mainMod .. " + ALT + T",   hl.dsp.exec_cmd(noctCall .. "theme-mode-toggle"), { desc = "[Toggle] Toggle dark / light theme" })
 hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(noctCall .. "panel-toggle wallpaper"), { desc = "[Shell] Open wallpaper picker" })

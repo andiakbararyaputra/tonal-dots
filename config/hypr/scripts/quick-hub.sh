@@ -4,6 +4,28 @@ set -euo pipefail
 
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+cache_home="${XDG_CACHE_HOME:-$HOME/.cache}"
+caffeine_file="$runtime_dir/tonal-caffeine-active"
+
+sync_status() {
+    [[ -x "$config_home/noctalia/hooks/sync-status.sh" ]] && "$config_home/noctalia/hooks/sync-status.sh" >/dev/null 2>&1 || true
+}
+
+toggle_caffeine() {
+    if [[ -f "$caffeine_file" ]]; then
+        rm -f "$caffeine_file"
+        noctalia msg caffeine-disable >/dev/null 2>&1 || true
+    else
+        printf '1\n' > "$caffeine_file"
+        noctalia msg caffeine-enable >/dev/null 2>&1 || true
+    fi
+    sync_status
+}
+
+toggle_dnd() {
+    noctalia msg notification-dnd-toggle >/dev/null 2>&1 || true
+    sync_status
+}
 
 battery_summary() {
     local bat cap="" status="" power_now="" w_str="" tag=""
@@ -54,6 +76,7 @@ toggle_refresh_rate() {
         label="48Hz (Battery Saver)"
     fi
     hyprctl keyword monitor "eDP-1,${target},auto,${scale}" >/dev/null 2>&1
+    sync_status
     noctalia msg notification-show "Display" "eDP-1 set to ${label}" >/dev/null 2>&1 || true
 }
 
@@ -102,6 +125,144 @@ switch_monitor_layout() {
     esac
 }
 
+switch_wallpaper() {
+    local choice
+    choice="$(
+        printf '%s\n' \
+            "Next Wallpaper" \
+            "Random Wallpaper" \
+            "Previous Wallpaper" \
+            "Open Wallpaper Picker" |
+            noctalia dmenu -p "Wallpaper" || true
+    )"
+    [[ -n "$choice" ]] || exit 0
+
+    case "$choice" in
+        "Next Wallpaper")        noctalia msg wallpaper-next ;;
+        "Random Wallpaper")      noctalia msg wallpaper-random ;;
+        "Previous Wallpaper")    noctalia msg wallpaper-previous ;;
+        "Open Wallpaper Picker") noctalia msg panel-toggle wallpaper ;;
+    esac
+}
+
+switch_bluetooth_device() {
+    command -v bluetoothctl >/dev/null || exit 0
+    local bt_state
+    bt_state="$(noctalia msg bluetooth-status 2>/dev/null | tr -d '[:space:]' || echo unknown)"
+    if [[ "$bt_state" == "off" || "$bt_state" == "disabled" ]]; then
+        local enable_choice
+        enable_choice="$(printf 'Enable Bluetooth\n' | noctalia dmenu -p "Bluetooth" || true)"
+        if [[ "$enable_choice" == "Enable Bluetooth" ]]; then
+            noctalia msg bluetooth-enable >/dev/null 2>&1 || true
+        fi
+        exit 0
+    fi
+
+    local paired connected entries="" line mac name mark selected
+    paired="$(bluetoothctl devices 2>/dev/null || true)"
+    if [[ -z "$paired" ]]; then
+        noctalia msg notification-show "Bluetooth" "No paired devices found" >/dev/null 2>&1 || true
+        exit 0
+    fi
+    connected="$(bluetoothctl devices Connected 2>/dev/null || true)"
+
+    while IFS= read -r line; do
+        [[ "$line" =~ ^Device[[:space:]]+([0-9A-Fa-f:]{17})[[:space:]]+(.*)$ ]] || continue
+        mac="${BASH_REMATCH[1]}"
+        name="${BASH_REMATCH[2]}"
+        if grep -qF "$mac" <<<"$connected"; then
+            mark="* "
+        else
+            mark="  "
+        fi
+        entries+="${mark}${name}"$'\t'"${mac}"$'\n'
+    done <<<"$paired"
+
+    [[ -n "$entries" ]] || exit 0
+    selected="$(printf '%s' "$entries" | noctalia dmenu -p "Bluetooth Devices" || true)"
+    [[ -n "$selected" ]] || exit 0
+
+    mac="${selected##*$'\t'}"
+    name="${selected%$'\t'*}"
+    name="${name#\* }"
+    name="${name#  }"
+
+    if grep -qF "$mac" <<<"$connected"; then
+        if bluetoothctl disconnect "$mac" >/dev/null 2>&1; then
+            noctalia msg notification-show "Bluetooth" "Disconnected from ${name}" >/dev/null 2>&1 || true
+        else
+            noctalia msg notification-show "Bluetooth" "Failed to disconnect ${name}" >/dev/null 2>&1 || true
+        fi
+    else
+        if bluetoothctl connect "$mac" >/dev/null 2>&1; then
+            noctalia msg notification-show "Bluetooth" "Connected to ${name}" >/dev/null 2>&1 || true
+        else
+            noctalia msg notification-show "Bluetooth" "Failed to connect to ${name}" >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
+switch_color_scheme() {
+    local current cur_src cur_name menu="" item src name mark choice target
+    current="$(noctalia msg color-scheme-get 2>/dev/null || echo "wallpaper m3-tonal-spot")"
+    cur_src="${current%% *}"
+    cur_name="${current#* }"
+
+    local wallpaper_schemes=(
+        "m3-tonal-spot"
+        "m3-content"
+        "m3-fruit-salad"
+        "m3-rainbow"
+        "m3-monochrome"
+        "vibrant"
+        "faithful"
+        "soft"
+        "dysfunctional"
+        "muted"
+    )
+    local builtin_schemes=(
+        "Noctalia"
+        "Catppuccin"
+        "Nord"
+        "Tokyo-Night"
+        "Gruvbox"
+        "Kanagawa"
+        "Dracula"
+        "Rosé Pine"
+        "Ayu"
+        "Eldritch"
+    )
+
+    for item in "${wallpaper_schemes[@]}"; do
+        mark="  "
+        [[ "$cur_src" == "wallpaper" && "$cur_name" == "$item" ]] && mark="* "
+        menu+="${mark}[Wallpaper] ${item}"$'\n'
+    done
+    for item in "${builtin_schemes[@]}"; do
+        mark="  "
+        [[ "$cur_src" == "builtin" && "$cur_name" == "$item" ]] && mark="* "
+        menu+="${mark}[Builtin] ${item}"$'\n'
+    done
+
+    choice="$(printf '%s' "$menu" | noctalia dmenu -p "Color Scheme ($cur_name)" || true)"
+    [[ -n "$choice" ]] || exit 0
+    choice="${choice#\* }"
+    choice="${choice#  }"
+
+    if [[ "$choice" == "[Wallpaper] "* ]]; then
+        src="wallpaper"
+        target="${choice#\[Wallpaper\] }"
+    elif [[ "$choice" == "[Builtin] "* ]]; then
+        src="builtin"
+        target="${choice#\[Builtin\] }"
+    else
+        exit 0
+    fi
+
+    noctalia msg color-scheme-set "$src" "$target" >/dev/null 2>&1 || true
+    noctalia msg notification-show "Color Scheme" "${target} (${src})" >/dev/null 2>&1 || true
+}
+
 switch_audio_sink() {
     command -v pactl >/dev/null && command -v jq >/dev/null || exit 0
     local default_sink selected sink_name
@@ -136,14 +297,29 @@ reload_and_sync() {
     [[ -x "$config_home/noctalia/hooks/power-profile.sh" ]] && "$config_home/noctalia/hooks/power-profile.sh" >/dev/null 2>&1 || true
     [[ -x "$config_home/noctalia/hooks/sync-glass-colors.sh" ]] && "$config_home/noctalia/hooks/sync-glass-colors.sh" >/dev/null 2>&1 || true
     hyprctl reload >/dev/null 2>&1 || true
+    "$config_home/noctalia/hooks/sync-status.sh" --force >/dev/null 2>&1 || true
     noctalia msg notification-show "Desktop Synced" "Hooks and Hyprland reloaded" >/dev/null 2>&1 || true
 }
 
 format_keybinds() {
-    python3 - <<'PY'
+    local raw_json hash cached_hash="" cache_txt cache_sum
+    cache_txt="$cache_home/tonal-keybinds.txt"
+    cache_sum="$cache_home/tonal-keybinds.sha256"
+
+    raw_json="$(hyprctl binds -j 2>/dev/null || echo "[]")"
+    hash="$(printf '%s' "$raw_json" | sha256sum | cut -d' ' -f1)"
+    [[ -r "$cache_sum" ]] && cached_hash="$(<"$cache_sum")"
+
+    if [[ -n "$hash" && "$hash" == "$cached_hash" && -s "$cache_txt" ]]; then
+        cat "$cache_txt"
+        return 0
+    fi
+
+    mkdir -p "$cache_home"
+    python3 - <(printf '%s' "$raw_json") > "${cache_txt}.tmp" <<'PY'
 import json
 import re
-import subprocess
+import sys
 
 MOD_BITS = [
     (64, "SUPER"),
@@ -240,8 +416,8 @@ def category_rank(desc: str) -> int:
     return CAT_RANK.get(m.group(1), len(CATEGORIES))
 
 
-raw_json = subprocess.check_output(["hyprctl", "binds", "-j"], text=True)
-binds = json.loads(raw_json)
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    binds = json.loads(fh.read() or "[]")
 
 digit_groups: dict[tuple[str, int, str], set[str]] = {}
 for b in binds:
@@ -284,6 +460,10 @@ for idx, b in enumerate(binds):
 entries.sort(key=lambda item: (item[0], item[1]))
 print("\n".join(line for _, _, line in entries))
 PY
+
+    mv -f "${cache_txt}.tmp" "$cache_txt"
+    printf '%s\n' "$hash" > "${cache_sum}.tmp" && mv -f "${cache_sum}.tmp" "$cache_sum"
+    cat "$cache_txt"
 }
 
 show_keybinds() {
@@ -299,15 +479,47 @@ case "${1:-}" in
         format_keybinds
         exit 0
         ;;
+    --toggle-caffeine)
+        toggle_caffeine
+        exit 0
+        ;;
+    --toggle-dnd)
+        toggle_dnd
+        exit 0
+        ;;
 esac
 
-power_profile="$(powerprofilesctl get 2>/dev/null || echo unknown)"
+tmp_dir="$(mktemp -d "${runtime_dir}/quick-hub.XXXXXX")"
+trap 'rm -rf "$tmp_dir"' EXIT
+
+(powerprofilesctl get 2>/dev/null || echo unknown) > "$tmp_dir/power" &
+edp_refresh_label > "$tmp_dir/edp_hz" &
+(noctalia msg notification-dnd-status 2>/dev/null | tr -d '[:space:]' || echo off) > "$tmp_dir/dnd" &
+(noctalia msg theme-mode-get 2>/dev/null | tr -d '[:space:]' || echo dark) > "$tmp_dir/theme" &
+(noctalia msg wifi-status 2>/dev/null | tr -d '[:space:]' || echo unknown) > "$tmp_dir/wifi" &
+(noctalia msg bluetooth-status 2>/dev/null | tr -d '[:space:]' || echo unknown) > "$tmp_dir/bt" &
+(noctalia msg config-get nightlight.force 2>/dev/null | tr -d '[:space:]' || echo false) > "$tmp_dir/nightlight" &
+(noctalia msg color-scheme-get 2>/dev/null || echo "wallpaper m3-tonal-spot") > "$tmp_dir/scheme" &
+wait
+
+power_profile="$(<"$tmp_dir/power")"
 bat_info="$(battery_summary)"
-edp_hz="$(edp_refresh_label)"
-dnd_status="$(noctalia msg notification-dnd-status 2>/dev/null | tr -d '[:space:]' || echo off)"
-theme_mode="$(noctalia msg theme-mode-get 2>/dev/null | tr -d '[:space:]' || echo dark)"
-wifi_status="$(noctalia msg wifi-status 2>/dev/null | tr -d '[:space:]' || echo unknown)"
-bt_status="$(noctalia msg bluetooth-status 2>/dev/null | tr -d '[:space:]' || echo unknown)"
+edp_hz="$(<"$tmp_dir/edp_hz")"
+dnd_status="$(<"$tmp_dir/dnd")"
+theme_mode="$(<"$tmp_dir/theme")"
+wifi_status="$(<"$tmp_dir/wifi")"
+bt_status="$(<"$tmp_dir/bt")"
+nightlight_raw="$(<"$tmp_dir/nightlight")"
+scheme_raw="$(<"$tmp_dir/scheme")"
+
+nightlight_status="off"
+[[ "$nightlight_raw" == "true" ]] && nightlight_status="on"
+
+caffeine_status="off"
+[[ -f "$caffeine_file" ]] && caffeine_status="on"
+
+scheme_name="${scheme_raw#* }"
+[[ -n "$scheme_name" ]] || scheme_name="m3-tonal-spot"
 
 if [[ -f "$runtime_dir/tonal-gamemode-active" ]]; then
     gamemode_status="on"
@@ -330,11 +542,14 @@ choice="$(
         "Gaming Mode [$gamemode_status] — Toggle" \
         "Liquid Glass [$glass_status] — Toggle" \
         "Do Not Disturb [$dnd_status] — Toggle" \
-        "Caffeine — Toggle" \
-        "Night Light — Toggle" \
+        "Caffeine [$caffeine_status] — Toggle" \
+        "Night Light [$nightlight_status] — Toggle" \
         "Theme Mode [$theme_mode] — Toggle" \
+        "Color Scheme [$scheme_name] — Switch Palette" \
+        "Wallpaper — Next / Random / Picker" \
         "Wi-Fi [$wifi_status] — Toggle" \
         "Bluetooth [$bt_status] — Toggle" \
+        "Bluetooth Devices — Connect / Disconnect" \
         "Audio Output — Switch Sink" \
         "Audio Input (Mic) — Switch Source" \
         "Reload & Sync Desktop — Re-apply Hooks & Hyprland" \
@@ -345,17 +560,20 @@ choice="$(
 [[ -n "$choice" ]] || exit 0
 
 case "$choice" in
-    "Power Profile "*)      noctalia msg power-cycle ;;
+    "Power Profile "*)      noctalia msg power-cycle && sync_status ;;
     "Refresh Rate "*)       toggle_refresh_rate ;;
     "Monitor Layout "*)     switch_monitor_layout ;;
     "Gaming Mode "*)        hyprctl eval 'require("config.gamemode").toggle()' >/dev/null ;;
     "Liquid Glass "*)       hyprctl eval 'require("config.glass").toggle()' >/dev/null ;;
-    "Do Not Disturb "*)     noctalia msg notification-dnd-toggle ;;
-    "Caffeine "*)           noctalia msg caffeine-toggle ;;
+    "Do Not Disturb "*)     toggle_dnd ;;
+    "Caffeine "*)           toggle_caffeine ;;
     "Night Light "*)        noctalia msg nightlight-force-toggle ;;
     "Theme Mode "*)         noctalia msg theme-mode-toggle ;;
+    "Color Scheme "*)       switch_color_scheme ;;
+    "Wallpaper "*)          switch_wallpaper ;;
     "Wi-Fi "*)              noctalia msg wifi-toggle ;;
-    "Bluetooth "*)          noctalia msg bluetooth-toggle ;;
+    "Bluetooth ["*)         noctalia msg bluetooth-toggle ;;
+    "Bluetooth Devices "*)  switch_bluetooth_device ;;
     "Audio Output "*)       switch_audio_sink ;;
     "Audio Input "*)        switch_audio_source ;;
     "Reload & Sync "*)      reload_and_sync ;;
