@@ -311,6 +311,8 @@ battery_percentage_changed = [ "~/.config/noctalia/hooks/battery-threshold.sh" ]
 battery_plugged = [ "~/.config/noctalia/hooks/power-profile.sh" ]
 colors_changed = [ "~/.config/noctalia/hooks/sync-visualizer-colors.sh", "~/.config/noctalia/hooks/sync-glass-colors.sh" ]
 power_profile_changed = [ "~/.config/noctalia/hooks/sync-status.sh" ]
+session_locked = [ "~/.config/noctalia/hooks/session-locked.sh" ]
+session_unlocked = [ "~/.config/noctalia/hooks/session-unlocked.sh" ]
 started = [ "~/.config/noctalia/hooks/sync-status.sh" ]
 theme_mode_changed = [ "~/.config/noctalia/hooks/sync-glass-colors.sh" ]
 

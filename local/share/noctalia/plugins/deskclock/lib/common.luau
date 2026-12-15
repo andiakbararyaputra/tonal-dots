@@ -12,6 +12,10 @@ function M.covered(output)
   return value ~= false
 end
 
+function M.locked()
+  return noctalia.state.get("deskclock.locked") == true
+end
+
 function M.msToNextMinute()
   local sec = tonumber(noctalia.formatTime("{:%S}")) or 0
   return math.max(1000, (60 - sec) * 1000 + 250)
@@ -19,26 +23,59 @@ end
 
 function M.stats()
   local s = noctalia.systemStats()
-  local out = { cpu = "--%", temp = "--°C", ram = "-- GiB" }
+  local out = {
+    cpu = "--%",
+    temp = "--°C",
+    ram = "-- GiB",
+    cpuColor = nil,
+    tempColor = nil,
+    ramColor = nil,
+  }
   if s == nil then
     return out
   end
   if s.cpu and s.cpu.usagePercent then
-    out.cpu = string.format("%d%%", math.floor(s.cpu.usagePercent + 0.5))
+    local cpuPct = s.cpu.usagePercent
+    out.cpu = string.format("%d%%", math.floor(cpuPct + 0.5))
+    if cpuPct >= 85 then
+      out.cpuColor = "error"
+    elseif cpuPct >= 65 then
+      out.cpuColor = "tertiary"
+    end
   end
   if s.cpu and s.cpu.tempC then
-    out.temp = string.format("%d°C", math.floor(s.cpu.tempC + 0.5))
+    local tempC = s.cpu.tempC
+    out.temp = string.format("%d°C", math.floor(tempC + 0.5))
+    if tempC >= 85 then
+      out.tempColor = "error"
+    elseif tempC >= 72 then
+      out.tempColor = "tertiary"
+    end
   end
   if s.ram and s.ram.usedMb then
     out.ram = string.format("%.1f GiB", s.ram.usedMb / 1024)
+    if s.ram.totalMb and s.ram.totalMb > 0 then
+      local ramPct = (s.ram.usedMb / s.ram.totalMb) * 100
+      if ramPct >= 85 then
+        out.ramColor = "error"
+      elseif ramPct >= 75 then
+        out.ramColor = "tertiary"
+      end
+    end
   end
   return out
 end
 
-function M.stat(glyph, text)
+function M.stat(glyph, text, color)
+  local glyphProps = { name = glyph, size = 15 }
+  local labelProps = { text = text }
+  if color ~= nil then
+    glyphProps.color = color
+    labelProps.color = color
+  end
   return ui.row({ gap = 6, align = "center" }, {
-    ui.glyph({ name = glyph, size = 15 }),
-    ui.label({ text = text }),
+    ui.glyph(glyphProps),
+    ui.label(labelProps),
   })
 end
 

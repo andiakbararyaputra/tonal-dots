@@ -6,32 +6,53 @@ local common = require("./lib/common.luau")
 local STATS_POLL_MS = 3000
 local HIDDEN_POLL_MS = 3600000
 local hovered = false
+local lastSig = nil
+local lastVisible = nil
 
-local function render()
-  local outName = barWidget.outputName and barWidget.outputName() or nil
-  if not common.covered(outName) then
-    barWidget.setVisible(false)
+local function render(force)
+  if common.locked() then
     noctalia.setUpdateInterval(HIDDEN_POLL_MS)
     return
   end
-  barWidget.setVisible(true)
+  local outName = barWidget.outputName and barWidget.outputName() or nil
+  if not common.covered(outName) then
+    if lastVisible ~= false then
+      barWidget.setVisible(false)
+      lastVisible = false
+    end
+    lastSig = nil
+    noctalia.setUpdateInterval(HIDDEN_POLL_MS)
+    return
+  end
+  if lastVisible ~= true then
+    barWidget.setVisible(true)
+    lastVisible = true
+  end
   noctalia.setUpdateInterval(STATS_POLL_MS)
   local s = common.stats()
-  local items = { common.stat("cpu", s.cpu) }
+  local sig = (hovered and "H|" or "N|") .. s.cpu .. "|" .. (s.cpuColor or "")
   if hovered then
-    table.insert(items, common.stat("temperature", s.temp))
-    table.insert(items, common.stat("cpu-2", s.ram))
+    sig = sig .. "|" .. s.temp .. "|" .. (s.tempColor or "") .. "|" .. s.ram .. "|" .. (s.ramColor or "")
+  end
+  if not force and lastSig == sig then
+    return
+  end
+  lastSig = sig
+  local items = { common.stat("cpu", s.cpu, s.cpuColor) }
+  if hovered then
+    table.insert(items, common.stat("temperature", s.temp, s.tempColor))
+    table.insert(items, common.stat("cpu-2", s.ram, s.ramColor))
   end
   barWidget.render(ui.row({ gap = 12, align = "center", onHover = "onHover" }, items))
 end
 
 function onHover(state)
   hovered = state == "true"
-  render()
+  render(true)
 end
 
 function update()
-  render()
+  render(false)
 end
 
 function onClick()
@@ -39,7 +60,11 @@ function onClick()
 end
 
 noctalia.state.watch("deskclock.covered", function()
-  render()
+  render(true)
 end)
 
-render()
+noctalia.state.watch("deskclock.locked", function()
+  render(true)
+end)
+
+render(true)

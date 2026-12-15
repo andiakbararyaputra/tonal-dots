@@ -144,6 +144,12 @@ function M.leave(notify)
             notify_cmd
         )
     ))
+    if M.sync_timer then M.sync_timer:set_enabled(false) end
+    M.sync_timer = hl.timer(function()
+        M.sync_timer = nil
+        local ok_dc, dc = pcall(require, "config.deskclock")
+        if ok_dc and dc.sync then dc.sync(true) end
+    end, { timeout = 250, type = "oneshot" })
 end
 
 function M.toggle()

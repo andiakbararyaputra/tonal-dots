@@ -4,10 +4,16 @@
 local common = require("./lib/common.luau")
 
 local STATS_POLL_MS = 3000
+local LOCKED_POLL_MS = 3600000
 local lastMode = nil
 local lastTime = nil
+local lastSig = nil
 
 local function render(force)
+  if common.locked() then
+    noctalia.setUpdateInterval(LOCKED_POLL_MS)
+    return
+  end
   local outName = barWidget.outputName and barWidget.outputName() or nil
   local isCovered = common.covered(outName)
   if isCovered then
@@ -18,6 +24,7 @@ local function render(force)
     end
     lastMode = "clock"
     lastTime = timeStr
+    lastSig = nil
     barWidget.render(ui.label({
       text = timeStr,
       fontFamily = "JetBrainsMono Nerd Font Propo",
@@ -25,13 +32,18 @@ local function render(force)
     }))
   else
     noctalia.setUpdateInterval(STATS_POLL_MS)
+    local s = common.stats()
+    local sig = table.concat({ s.cpu, s.cpuColor or "", s.temp, s.tempColor or "", s.ram, s.ramColor or "" }, "|")
+    if not force and lastMode == "stats" and lastSig == sig then
+      return
+    end
     lastMode = "stats"
     lastTime = nil
-    local s = common.stats()
+    lastSig = sig
     barWidget.render(ui.row({ gap = 14, align = "center" }, {
-      common.stat("cpu", s.cpu),
-      common.stat("temperature", s.temp),
-      common.stat("cpu-2", s.ram),
+      common.stat("cpu", s.cpu, s.cpuColor),
+      common.stat("temperature", s.temp, s.tempColor),
+      common.stat("cpu-2", s.ram, s.ramColor),
     }))
   end
 end
@@ -48,6 +60,10 @@ function onClick()
 end
 
 noctalia.state.watch("deskclock.covered", function()
+  render(true)
+end)
+
+noctalia.state.watch("deskclock.locked", function()
   render(true)
 end)
 

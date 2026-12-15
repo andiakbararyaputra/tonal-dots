@@ -3,7 +3,36 @@
 -- Evaluates window overlap in-process and only invokes Noctalia IPC when covered state changes.
 
 local DEBOUNCE_MS = 60
-local FLOAT_CHECK_MS = 2500
+local FLOAT_FAST_MS = 1500
+local FLOAT_MED_MS = 4000
+local FLOAT_SLOW_MS = 10000
+local GAMEMODE_FILE = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/tonal-gamemode-active"
+
+local GLASS_PATTERNS = {
+    "^kitty$",
+    "^foot$",
+    "^ghostty$",
+    "^[Kk]onsole$",
+    "^[Aa]lacritty$",
+    "^gnome%-terminal$",
+    "^xfce[0-9]?%-terminal$",
+    "^org%.kde%.dolphin$",
+    "^org%.kde%.ark$",
+    "^kvantummanager$",
+    "^qt[56]ct$",
+    "^org%.gnome%.TextEditor$",
+    "^org%.gnome%.Calculator$",
+    "^org%.gnome%.Nautilus$",
+    "^nwg%-look$",
+    "^org%.pulseaudio%.pavucontrol$",
+    "^blueman%-manager$",
+    "^nm%-connection%-editor$",
+    "^[Xx]dg%-desktop%-portal%-gtk$",
+    "^noctalia%.Noctalia$",
+    "^dev%.noctalia%.Noctalia$",
+    "^noctalia%.Noctalia%.Settings$",
+    "^dev%.noctalia%.Noctalia%.Settings$",
+}
 
 local DEFAULT_RECTS = {
     ["eDP-1"] = { x = 640 - 460 / 2, y = 210 - 200 / 2, w = 460, h = 200, pw = 1280, ph = 720 },
@@ -16,7 +45,9 @@ local alerted_ws = {}
 local last_payload = nil
 local debounce_timer = nil
 local float_timer = nil
-local float_timer_enabled = false
+local last_float_sig = nil
+local stationary_ticks = 0
+local occluded_hidden = false
 
 local function parse_toml_rects(path)
     local f = io.open(path, "r")
@@ -92,6 +123,24 @@ local function load_rects()
     rects = merged
 end
 
+local function file_exists(path)
+    local f = io.open(path, "r")
+    if f then
+        f:close()
+        return true
+    end
+    return false
+end
+
+local function is_glass_window(w)
+    local cls = w and w.class
+    if type(cls) ~= "string" or cls == "" then return false end
+    for _, pat in ipairs(GLASS_PATTERNS) do
+        if cls:match(pat) then return true end
+    end
+    return false
+end
+
 local function overlaps(w, r)
     local at, sz = w.at, w.size
     if type(at) ~= "table" or type(sz) ~= "table" then return false end
@@ -103,48 +152,67 @@ end
 
 local evaluate
 
-local function update_float_watcher(has_floating)
-    if has_floating then
-        if not float_timer_enabled then
-            if not float_timer then
-                float_timer = hl.timer(function()
-                    evaluate(false)
-                end, { timeout = FLOAT_CHECK_MS, type = "repeat" })
-            else
-                float_timer:set_enabled(true)
-            end
-            float_timer_enabled = true
-        end
-    elseif float_timer_enabled then
+local function update_float_watcher(has_floating, float_sig, from_timer)
+    if not has_floating then
         if float_timer then
             float_timer:set_enabled(false)
+            float_timer = nil
         end
-        float_timer_enabled = false
+        last_float_sig = nil
+        stationary_ticks = 0
+        return
     end
+
+    local delay
+    if not from_timer or float_sig ~= last_float_sig then
+        last_float_sig = float_sig
+        stationary_ticks = 0
+        delay = FLOAT_FAST_MS
+    else
+        stationary_ticks = stationary_ticks + 1
+        delay = (stationary_ticks == 1) and FLOAT_MED_MS or FLOAT_SLOW_MS
+    end
+
+    if float_timer then
+        float_timer:set_enabled(false)
+    end
+    float_timer = hl.timer(function()
+        float_timer = nil
+        evaluate(false, true)
+    end, { timeout = delay, type = "oneshot" })
 end
 
-evaluate = function(force)
+evaluate = function(force, from_timer)
     local monitors = hl.get_monitors() or {}
     local windows = hl.get_windows() or {}
     local entries = {}
+    local float_entries = {}
     local has_floating = false
+    local active_monitors = 0
+    local all_opaque_occluded = true
 
     for _, m in ipairs(monitors) do
         local name = m.name
         if name and name ~= "" then
+            active_monitors = active_monitors + 1
             local rect = rects[name]
             local hit = true
-            if rect then
-                local visible = {}
-                local active_ws = m.active_workspace
-                if active_ws and active_ws.id ~= nil then
-                    visible[active_ws.id] = true
-                end
-                local special_ws = m.active_special_workspace
-                if special_ws and special_ws.id ~= nil then
-                    visible[special_ws.id] = true
-                end
+            local visible = {}
+            local active_ws = m.active_workspace
+            if active_ws and active_ws.id ~= nil then
+                visible[active_ws.id] = true
+            end
+            local special_ws = m.active_special_workspace
+            if special_ws and special_ws.id ~= nil then
+                visible[special_ws.id] = true
+            end
 
+            local has_fullscreen_opaque = false
+            local tiled_opaque = 0
+            local tiled_glass = 0
+
+            local abs = nil
+            if rect then
                 local scale = (m.scale and m.scale > 0) and m.scale or 1
                 local mw = (m.width or 0) / scale
                 local mh = (m.height or 0) / scale
@@ -156,32 +224,68 @@ evaluate = function(force)
                     end
                 end
 
-                local abs = {
+                abs = {
                     x = rect.x * sx + (m.x or 0),
                     y = rect.y * sy + (m.y or 0),
                     w = rect.w * sx,
                     h = rect.h * sy,
                 }
                 hit = false
-                for _, w in ipairs(windows) do
-                    local ws = w.workspace
-                    if w.mapped and not w.hidden and ws and ws.id ~= nil and visible[ws.id] then
-                        if w.floating and not w.pinned then
-                            has_floating = true
-                        end
-                        if overlaps(w, abs) then
-                            hit = true
+            end
+
+            for _, w in ipairs(windows) do
+                local ws = w.workspace
+                if w.mapped and not w.hidden and ws and ws.id ~= nil and visible[ws.id] then
+                    if w.floating and not w.pinned then
+                        has_floating = true
+                        local at, sz = w.at, w.size
+                        local ax = type(at) == "table" and at.x or 0
+                        local ay = type(at) == "table" and at.y or 0
+                        local sx = type(sz) == "table" and sz.x or 0
+                        local sy = type(sz) == "table" and sz.y or 0
+                        table.insert(float_entries, string.format("%s:%d,%d,%d,%d", tostring(w.address), ax, ay, sx, sy))
+                    end
+                    if abs and overlaps(w, abs) then
+                        hit = true
+                    end
+                    if w.fullscreen == 2 and not is_glass_window(w) then
+                        has_fullscreen_opaque = true
+                    elseif not w.floating and not w.pinned then
+                        if is_glass_window(w) then
+                            tiled_glass = tiled_glass + 1
+                        else
+                            tiled_opaque = tiled_opaque + 1
                         end
                     end
                 end
+            end
+
+            if not (has_fullscreen_opaque or (tiled_opaque > 0 and tiled_glass == 0)) then
+                all_opaque_occluded = false
             end
             table.insert(entries, name .. "=" .. (hit and "1" or "0"))
         end
     end
 
+    if active_monitors == 0 then
+        all_opaque_occluded = false
+    end
+
+    if file_exists(GAMEMODE_FILE) then
+        occluded_hidden = false
+    elseif all_opaque_occluded and not occluded_hidden then
+        occluded_hidden = true
+        hl.exec_cmd("noctalia msg desktop-widgets-hide")
+    elseif not all_opaque_occluded and occluded_hidden then
+        occluded_hidden = false
+        hl.exec_cmd("noctalia msg desktop-widgets-show")
+    end
+
     table.sort(entries)
+    table.sort(float_entries)
     local payload = table.concat(entries, ",")
-    update_float_watcher(has_floating)
+    local float_sig = table.concat(float_entries, ";")
+    update_float_watcher(has_floating, float_sig, from_timer == true)
 
     if payload ~= "" and (force == true or payload ~= last_payload) then
         last_payload = payload

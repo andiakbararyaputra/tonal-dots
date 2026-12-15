@@ -3,6 +3,7 @@
 -- and updates deskclock.covered so each monitor's bar swaps independently with zero polling/socat.
 
 local covered = {} -- output name -> bool
+local locked = false
 
 local function apply(nextCovered)
   local changed = false
@@ -46,12 +47,24 @@ end
 function onIpc(event, payload)
   local raw = nil
   if type(event) == "string" then
-    if string.sub(event, 1, 4) == "set:" then
+    if event == "lock:1" or (event == "lock" and payload == "1") then
+      if not locked then
+        locked = true
+        noctalia.state.set("deskclock.locked", true)
+      end
+      return
+    elseif event == "lock:0" or (event == "lock" and payload == "0") then
+      if locked then
+        locked = false
+        noctalia.state.set("deskclock.locked", false)
+      end
+      return
+    elseif string.sub(event, 1, 4) == "set:" then
       raw = string.sub(event, 5)
     elseif event == "set" and type(payload) == "string" then
       raw = payload
     elseif event == "dump" then
-      noctalia.log("deskclock.covered: " .. (noctalia.json.encode(covered) or "?"))
+      noctalia.log("deskclock.covered: " .. (noctalia.json.encode(covered) or "?") .. " locked=" .. tostring(locked))
       return
     end
   end
@@ -60,6 +73,8 @@ function onIpc(event, payload)
     apply(nextCovered)
   end
 end
+
+noctalia.state.set("deskclock.locked", false)
 
 -- Request initial state from Hyprland on Noctalia / plugin startup
 noctalia.runAsync({
