@@ -84,7 +84,7 @@ function M.enter(manual, notify)
         cf:write("1\n")
         cf:close()
     end
-    local notify_cmd = notify and "noctalia msg notification-show 'Gaming Mode' 'Enabled'; " or ""
+    local notify_cmd = notify and "noctalia msg osd-show device-gamepad-2 'Gaming Mode: On'; " or ""
     hl.exec_cmd(string.format(
         "sh -c %s >/dev/null 2>&1",
         sh_quote(
@@ -126,7 +126,7 @@ function M.leave(notify)
         os.remove(CAFFEINE_FILE)
         caffeine_cmd = "noctalia msg caffeine-disable; "
     end
-    local notify_cmd = notify and "; noctalia msg notification-show 'Gaming Mode' 'Disabled'" or ""
+    local notify_cmd = notify and "; noctalia msg osd-show device-gamepad-2 'Gaming Mode: Off'" or ""
     hl.exec_cmd(string.format(
         "sh -c %s >/dev/null 2>&1",
         sh_quote(

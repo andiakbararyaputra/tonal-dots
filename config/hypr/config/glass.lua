@@ -282,9 +282,9 @@ function M.toggle()
     M.apply(false)
     local enabled = M.is_enabled()
     if enabled then
-        hl.exec_cmd("noctalia msg notification-show 'Liquid Glass' 'Enabled'")
+        hl.exec_cmd("noctalia msg osd-show sparkles 'Liquid Glass: On'")
     else
-        hl.exec_cmd("noctalia msg notification-show 'Liquid Glass' 'Disabled (Kawase Blur)'")
+        hl.exec_cmd("noctalia msg osd-show sparkles 'Liquid Glass: Off (Kawase)'")
     end
     return enabled
 end

@@ -534,7 +534,7 @@ for pair in $(pactl -f json list sink-inputs 2>/dev/null | jq -r --argjson cs "$
     fi
 done
 if [ -z "$ids" ]; then
-    noctalia msg notification-show "PiP Audio" "No active audio stream" >/dev/null 2>&1
+    noctalia msg osd-show volume-off "PiP: No audio" >/dev/null 2>&1
     exit 0
 fi
 for id in $ids; do
@@ -544,9 +544,9 @@ first=${ids%% *}
 [ -z "$first" ] && first=${ids# }
 muted=$(pactl -f json list sink-inputs 2>/dev/null | jq -r ".[] | select(.index == ${first}) | .mute" 2>/dev/null)
 if [ "$muted" = "true" ]; then
-    noctalia msg notification-show "PiP Audio" "Muted" >/dev/null 2>&1
+    noctalia msg osd-show volume-off "PiP Muted" >/dev/null 2>&1
 else
-    noctalia msg notification-show "PiP Audio" "Unmuted" >/dev/null 2>&1
+    noctalia msg osd-show volume "PiP Unmuted" >/dev/null 2>&1
 fi
 ' >/dev/null 2>&1]], pid)
     hl.exec_cmd(cmd)
