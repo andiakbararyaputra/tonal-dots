@@ -119,10 +119,17 @@ settings_window_translucent = true
     variant = "default"
 
     [[shell.session.actions]]
-    action = "shutdown"
+    action = "reboot_uefi"
     countdown_seconds = 3.0
     enabled = true
     shortcut = "5"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "shutdown"
+    countdown_seconds = 3.0
+    enabled = true
+    shortcut = "6"
     variant = "destructive"
 
 [lockscreen]
