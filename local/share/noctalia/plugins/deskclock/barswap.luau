@@ -4,6 +4,7 @@
 
 local covered = {} -- output name -> bool
 local locked = false
+local mediaText = ""
 
 local function apply(nextCovered)
   local changed = false
@@ -59,12 +60,21 @@ function onIpc(event, payload)
         noctalia.state.set("deskclock.locked", false)
       end
       return
+    elseif string.sub(event, 1, 6) == "media:" or (event == "media" and type(payload) == "string") then
+      local nextMedia = (event == "media") and payload or string.sub(event, 7)
+      if nextMedia ~= mediaText then
+        mediaText = nextMedia
+        noctalia.state.set("deskclock.media", nextMedia)
+      end
+      return
     elseif string.sub(event, 1, 4) == "set:" then
       raw = string.sub(event, 5)
     elseif event == "set" and type(payload) == "string" then
       raw = payload
     elseif event == "dump" then
-      noctalia.log("deskclock.covered: " .. (noctalia.json.encode(covered) or "?") .. " locked=" .. tostring(locked))
+      noctalia.log("deskclock.covered: " .. (noctalia.json.encode(covered) or "?")
+        .. " locked=" .. tostring(locked)
+        .. " media=" .. mediaText)
       return
     end
   end
@@ -75,6 +85,19 @@ function onIpc(event, payload)
 end
 
 noctalia.state.set("deskclock.locked", false)
+noctalia.state.set("deskclock.media", "")
+
+noctalia.runAsync({
+  "sh",
+  "-c",
+  'f="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr-pip-playing.media"; [ -r "$f" ] && cat "$f" || true',
+}, function(res)
+  local initial = noctalia.string.trim(res and res.stdout or "")
+  if initial ~= "" and initial ~= mediaText then
+    mediaText = initial
+    noctalia.state.set("deskclock.media", initial)
+  end
+end)
 
 -- Request initial state from Hyprland on Noctalia / plugin startup
 noctalia.runAsync({

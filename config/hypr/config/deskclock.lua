@@ -42,6 +42,7 @@ local DEFAULT_RECTS = {
 local M = {}
 local rects = {}
 local alerted_ws = {}
+local unread_keys = {}
 local last_payload = nil
 local last_badge_payload = nil
 local debounce_timer = nil
@@ -130,6 +131,36 @@ local function file_exists(path)
         f:close()
         return true
     end
+    return false
+end
+
+local function sh_quote(s)
+    return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+local function norm_app(s)
+    local clean = tostring(s or ""):lower():gsub("%.desktop$", "")
+    return (clean:gsub("[^%w]", ""))
+end
+
+local function win_matches_target(win, target)
+    local nt = norm_app(target)
+    if nt == "" then return false end
+    for _, field in ipairs({ win.class, win.initial_class }) do
+        local nf = norm_app(field)
+        if nf ~= "" then
+            if nf == nt then return true end
+            if #nt >= 3 and nf:find(nt, 1, true) then return true end
+            if #nf >= 3 and nt:find(nf, 1, true) then return true end
+        end
+    end
+    return false
+end
+
+local function matches_app(win, key, name)
+    if type(win) ~= "table" then return false end
+    if key and key ~= "" and win_matches_target(win, key) then return true end
+    if name and name ~= "" and win_matches_target(win, name) then return true end
     return false
 end
 
@@ -338,6 +369,31 @@ function M.sync_badges(force)
     end
 end
 
+function M.set_unread_keys(csv)
+    unread_keys = {}
+    for k in tostring(csv or ""):gmatch("[^,]+") do
+        if k ~= "" then
+            unread_keys[k] = true
+        end
+    end
+end
+
+function M.focus_app(key, name)
+    local best = nil
+    for _, w in ipairs(hl.get_windows() or {}) do
+        if w.mapped and not w.hidden and matches_app(w, key, name) then
+            if not best or (w.focus_history_id or 9999) < (best.focus_history_id or 9999) then
+                best = w
+            end
+        end
+    end
+    if best then
+        hl.dispatch(hl.dsp.focus({ window = best }))
+    else
+        hl.exec_cmd("noctalia msg panel-toggle control-center notifications")
+    end
+end
+
 function M.sync(force)
     if force == true then
         load_rects()
@@ -388,6 +444,20 @@ hl.on("workspace.active", function(ws)
     if type(ws) == "table" and ws.id ~= nil and alerted_ws[ws.id] then
         alerted_ws[ws.id] = nil
         hl.exec_cmd("noctalia msg workspace-alert-clear " .. tostring(ws.id))
+    end
+end)
+
+hl.on("window.active", function(win)
+    if next(unread_keys) == nil or type(win) ~= "table" then return end
+    local cleared = {}
+    for key, _ in pairs(unread_keys) do
+        if matches_app(win, key, nil) then
+            table.insert(cleared, key)
+        end
+    end
+    for _, key in ipairs(cleared) do
+        unread_keys[key] = nil
+        hl.exec_cmd("noctalia msg plugin andiakbar/deskclock:notifs all " .. sh_quote("clear-app:" .. key))
     end
 end)
 

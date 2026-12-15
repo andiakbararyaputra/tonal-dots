@@ -13,6 +13,7 @@ local ICON_CACHE_MAX = 128
 
 local current = nil -- message being parsed
 local RESOLVER = noctalia.pluginDir() .. "/resolve-icon.sh"
+local lastUnreadCsv = nil
 
 local publish
 
@@ -76,23 +77,69 @@ local function resolveIcon(key, candidates, idx)
   end)
 end
 
+local function syncHyprUnread(keys)
+  local safe = {}
+  for _, k in ipairs(keys) do
+    local cleaned = string.gsub(tostring(k), "[^%w%._%-]", "")
+    if cleaned ~= "" then
+      table.insert(safe, cleaned)
+    end
+  end
+  local csv = table.concat(safe, ",")
+  if csv == lastUnreadCsv then
+    return
+  end
+  lastUnreadCsv = csv
+  local expr = string.format(
+    'local m = package.loaded["config.deskclock"]; if m and m.set_unread_keys then m.set_unread_keys("%s") end',
+    csv
+  )
+  noctalia.runAsync({ "hyprctl", "eval", expr })
+end
+
 function publish()
   local counts = {}
   for _, k in pairs(notifs) do
     counts[k] = (counts[k] or 0) + 1
   end
-  local seen, list = {}, {}
+  local seen, list, keys = {}, {}, {}
   for _, key in ipairs(order) do
     if not seen[key] and counts[key] then
       seen[key] = true
+      table.insert(keys, key)
       table.insert(list, {
+        key = key,
         name = appInfo[key].name,
+        desktopEntry = appInfo[key].desktopEntry,
         icon = appInfo[key].icon,
         count = counts[key],
       })
     end
   end
   noctalia.state.set("deskclock.apps", list)
+  syncHyprUnread(keys)
+end
+
+local function clearApp(targetKey)
+  if type(targetKey) ~= "string" or targetKey == "" then
+    return
+  end
+  local removed = false
+  for id, k in pairs(notifs) do
+    if k == targetKey then
+      notifs[id] = nil
+      removed = true
+    end
+  end
+  for i = #order, 1, -1 do
+    if order[i] == targetKey then
+      table.remove(order, i)
+      removed = true
+    end
+  end
+  if removed then
+    publish()
+  end
 end
 
 local function addNotification(id, msg)
@@ -101,8 +148,13 @@ local function addNotification(id, msg)
     key = "unknown"
   end
   if appInfo[key] == nil then
-    appInfo[key] = { name = msg.app ~= "" and msg.app or key }
+    appInfo[key] = {
+      name = msg.app ~= "" and msg.app or key,
+      desktopEntry = msg.desktopEntry ~= "" and msg.desktopEntry or nil,
+    }
     resolveIcon(key, { msg.desktopEntry, msg.appIcon, msg.app, msg.imagePath })
+  elseif msg.desktopEntry ~= "" and appInfo[key].desktopEntry == nil then
+    appInfo[key].desktopEntry = msg.desktopEntry
   end
   for i, k in ipairs(order) do
     if k == key then
@@ -204,21 +256,32 @@ local function onLine(line)
 end
 
 noctalia.state.watch("deskclock.cmd", function(value)
-  if value and string.sub(value, 1, 6) == "clear:" then
+  if type(value) ~= "string" then
+    return
+  end
+  if string.sub(value, 1, 6) == "clear:" then
     notifs = {}
     order = {}
     publish()
+  elseif string.sub(value, 1, 10) == "clear-app:" then
+    local rest = string.sub(value, 11)
+    local targetKey = string.match(rest, "^(.*):%d+$") or rest
+    clearApp(targetKey)
   end
 end)
 
--- noctalia msg plugin andiakbar/deskclock:notifs all dump|clear
-function onIpc(event)
+-- noctalia msg plugin andiakbar/deskclock:notifs all dump|clear|clear-app:<key>
+function onIpc(event, payload)
   if event == "dump" then
     noctalia.log("unread apps: " .. (noctalia.json.encode(noctalia.state.get("deskclock.apps") or {}) or "?"))
   elseif event == "clear" then
     notifs = {}
     order = {}
     publish()
+  elseif type(event) == "string" and string.sub(event, 1, 10) == "clear-app:" then
+    clearApp(string.sub(event, 11))
+  elseif event == "clear-app" and type(payload) == "string" then
+    clearApp(payload)
   end
 end
 

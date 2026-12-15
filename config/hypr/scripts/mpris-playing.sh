@@ -21,18 +21,56 @@ merge() {
     } 8>"$out.merge.lock"
 }
 
+push_media() {
+    local media="${1:-}"
+    if [[ -f "$out.media" && "$(<"$out.media")" == "$media" ]]; then
+        return 0
+    fi
+    printf '%s' "$media" >"$out.media.tmp" && mv -f "$out.media.tmp" "$out.media"
+    command -v noctalia >/dev/null 2>&1 &&
+        noctalia msg plugin andiakbar/deskclock:barswap all "media:${media}" >/dev/null 2>&1 || true
+}
+
+format_media() {
+    local player="$1" meta raw
+    command -v jq >/dev/null 2>&1 || return 0
+    meta=$(busctl --user get-property --json=short "$player" /org/mpris/MediaPlayer2 \
+        org.mpris.MediaPlayer2.Player Metadata 2>/dev/null) || return 0
+    raw=$(printf '%s' "$meta" | jq -r '
+        .data |
+        ((.["xesam:artist"].data | if type == "array" then map(select(length > 0)) | join(", ") elif type == "string" then . else "" end) // "") as $a |
+        (.["xesam:title"].data // "") as $t |
+        if $t != "" and $a != "" then "\($t) · \($a)"
+        elif $t != "" then $t
+        else "" end
+    ' 2>/dev/null) || return 0
+    raw="${raw//$'\r'/ }"
+    raw="${raw//$'\n'/ }"
+    raw="${raw//$'\t'/ }"
+    raw="${raw#"${raw%%[![:space:]]*}"}"
+    raw="${raw%"${raw##*[![:space:]]}"}"
+    if (( ${#raw} > 46 )); then
+        raw="${raw:0:45}…"
+    fi
+    printf '%s' "$raw"
+}
+
 mpris_scan() {
-    local name status pid
+    local name status pid media=""
     while read -r name _; do
         [[ $name == org.mpris.MediaPlayer2.* ]] || continue
         status=$(busctl --user get-property "$name" /org/mpris/MediaPlayer2 \
             org.mpris.MediaPlayer2.Player PlaybackStatus 2>/dev/null) || continue
         [[ $status == 's "Playing"' ]] || continue
+        if [[ -z "$media" ]]; then
+            media="$(format_media "$name")"
+        fi
         pid=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
             org.freedesktop.DBus GetConnectionUnixProcessID s "$name" 2>/dev/null) || continue
         echo "${pid#u }"
     done < <(busctl --user list --acquired --no-legend --no-pager 2>/dev/null) >"$out.mpris.tmp"
     mv -f "$out.mpris.tmp" "$out.mpris"
+    push_media "$media"
 }
 
 # Chromium/Electron play audio from a helper process; also report its ancestors running the same binary
