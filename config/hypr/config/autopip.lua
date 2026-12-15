@@ -154,6 +154,13 @@ local function place_pip(win, mon, aspect, min_w, force_small)
     end, { timeout = 300, type = "oneshot" })
 end
 
+local function notify_deskclock()
+    local ok, dc = pcall(require, "config.deskclock")
+    if ok and dc.sync_badges then
+        dc.sync_badges()
+    end
+end
+
 local function make_shrink(w, mon)
     saved = {
         kind     = "shrink",
@@ -180,6 +187,7 @@ local function make_shrink(w, mon)
     hl.dispatch(hl.dsp.window.tag({ tag = "+autopip", window = w }))
     -- float/pin reset the client fullscreen state, so re-apply it
     if saved.fsc ~= 0 then hl.dispatch(fake_fs) end
+    notify_deskclock()
 end
 
 local function make_native(w, mon, hinted)
@@ -231,6 +239,7 @@ local function adopt_native(p)
         if back and back.workspace and back.workspace.visible then
             hl.dispatch(hl.dsp.focus({ window = back }))
         end
+        notify_deskclock()
     end, { timeout = 150, type = "oneshot" })
 end
 
@@ -290,6 +299,7 @@ local function restore()
         hl.dispatch(hl.dsp.window.fullscreen_state({ internal = s.fs, client = s.fsc, window = w }))
     end
     if home then hl.dispatch(hl.dsp.focus({ window = w })) end
+    notify_deskclock()
 end
 
 -- Closing the PiP only ends PiP; the window goes back to its workspace instead of closing the app
@@ -363,6 +373,7 @@ if resumed then
             if resumed.kind == "shrink" and resumed.fsc ~= 0 then
                 hl.dispatch(hl.dsp.window.fullscreen_state({ internal = 0, client = resumed.fsc, window = win }))
             end
+            notify_deskclock()
         end, { timeout = 300, type = "oneshot" })
     end
 end
@@ -427,13 +438,17 @@ hl.on("window.pin", function(w)
     if saved and saved.kind == "shrink" and w and w.address == saved.address and not w.pinned then
         saved = nil
         hl.dispatch(hl.dsp.window.tag({ tag = "-autopip", window = w }))
+        notify_deskclock()
     end
 end)
 
 hl.on("window.close", function(w)
     if not w then return end
     inhibit_cache[w.address] = nil
-    if saved and (w.address == saved.address or w.address == saved.pip_address) then saved = nil end
+    if saved and (w.address == saved.address or w.address == saved.pip_address) then
+        saved = nil
+        notify_deskclock()
+    end
     relayout_soon()
 end)
 
@@ -448,6 +463,10 @@ hl.on("window.title", adopt_native)
 hl.on("window.fullscreen", on_change)
 
 M.close_active = close_active
+M.restore = restore
+function M.is_active()
+    return saved ~= nil
+end
 function M.playing_changed()
     playing = playing_pids()
     on_change()

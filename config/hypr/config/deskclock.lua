@@ -43,6 +43,7 @@ local M = {}
 local rects = {}
 local alerted_ws = {}
 local last_payload = nil
+local last_badge_payload = nil
 local debounce_timer = nil
 local float_timer = nil
 local last_float_sig = nil
@@ -291,6 +292,7 @@ evaluate = function(force, from_timer)
         last_payload = payload
         hl.exec_cmd("noctalia msg plugin andiakbar/deskclock:barswap all set:" .. payload)
     end
+    M.sync_badges(force)
 end
 
 local function schedule_eval()
@@ -316,6 +318,24 @@ local function is_ws_visible(ws_id)
         end
     end
     return false
+end
+
+function M.sync_badges(force)
+    local windows = hl.get_windows() or {}
+    local scratch = 0
+    for _, w in ipairs(windows) do
+        local ws = w.workspace
+        if w.mapped and ws and ((ws.id and ws.id < 0) or (type(ws.name) == "string" and ws.name:match("^special:"))) then
+            scratch = scratch + 1
+        end
+    end
+    local ok, ap = pcall(require, "config.autopip")
+    local pip = (ok and ap.is_active and ap.is_active()) and 1 or 0
+    local payload = "scratch=" .. tostring(scratch) .. ",pip=" .. tostring(pip)
+    if force == true or payload ~= last_badge_payload then
+        last_badge_payload = payload
+        hl.exec_cmd("noctalia msg plugin andiakbar/deskclock:status all badges:" .. payload)
+    end
 end
 
 function M.sync(force)
