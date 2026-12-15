@@ -21,6 +21,7 @@ capsule_opacity = 0.48
 center = [ "workspaces" ]
 compositor_blur = true
 concave_edge_corners = false
+contact_shadow = true
 end = [ "media", "deskclock_status", "tray", "privacy", "group:g2", "session" ]
 margin_edge = 6
 margin_ends = 8
@@ -59,6 +60,7 @@ settings_window_translucent = true
     categories = true
     category_icons_only = true
     compact = true
+    fetch_exchange_rates = false
     layout = "simple"
     pinned = [ "firefox", "code-oss", "hayase", "google-chrome", "artcraft_launcher", "nuvio", "antigravity" ]
     show_app_actions = true
@@ -75,6 +77,7 @@ settings_window_translucent = true
     copy_to_clipboard = false
     pipe_command = "satty -f -"
     pipe_to_command = true
+    remember_last_region = true
     save_to_file = false
 
     [shell.screen_corners]
@@ -83,6 +86,9 @@ settings_window_translucent = true
 
     [shell.window_switcher]
     mru = true
+
+    [shell.session]
+    grid = true
 
     [[shell.session.actions]]
     action = "lock"
@@ -314,6 +320,7 @@ border = true
 border_color = "outline_variant"
 border_width = 1.5
 follow_focused_output = true
+max_visible = 4
 
 [osd]
 background_opacity = 0.56
@@ -387,10 +394,14 @@ widget_order = [ "deskclock", "deskclock_hdmi", "audio_wave_edp", "audio_wave_hd
 
 [system.monitor]
 cpu_poll_seconds = 3.0
-disk_poll_seconds = 60.0
-gpu_poll_seconds = 30.0
+disk_poll_seconds = 300.0
+gpu_poll_seconds = 300.0
 memory_poll_seconds = 3.0
-network_poll_seconds = 10.0
+network_poll_seconds = 60.0
+
+[weather]
+enabled = false
+effects = false
 
 [theme]
 mode = "dark"
