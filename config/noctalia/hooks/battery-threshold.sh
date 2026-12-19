@@ -8,15 +8,24 @@ percent="${NOCTALIA_BATTERY_PERCENT:-}"
 battery_state="${NOCTALIA_BATTERY_STATE:-unknown}"
 
 [[ "$percent" =~ ^[0-9]+$ ]] || exit 0
-mkdir -p "$state_dir"
+[[ -d "$state_dir" ]] || mkdir -p "$state_dir"
 
 previous=""
-[[ -r "$state_file" ]] && previous="$(<"$state_file")"
-printf '%s\n' "$percent" > "$state_file"
+[[ -r "$state_file" ]] && { IFS= read -r previous < "$state_file" || true; }
+if [[ "$previous" != "$percent" ]]; then
+    printf '%s\n' "$percent" > "${state_file}.tmp" && mv -f "${state_file}.tmp" "$state_file"
+fi
 
 [[ "$previous" =~ ^[0-9]+$ ]] || exit 0
 
-power_hook="$(dirname -- "${BASH_SOURCE[0]}")/power-profile.sh"
+script_dir="${BASH_SOURCE[0]%/*}"
+[[ "$script_dir" == "${BASH_SOURCE[0]}" ]] && script_dir="."
+power_hook="${script_dir}/power-profile.sh"
+
+send_notify() {
+    command -v notify-send >/dev/null 2>&1 || return 0
+    notify-send "$@" >/dev/null 2>&1 || true
+}
 
 case "$battery_state" in
     discharging)
@@ -24,11 +33,11 @@ case "$battery_state" in
             "$power_hook" >/dev/null 2>&1 || true
         fi
         if (( previous >= 5 && percent < 5 )); then
-            notify-send -u critical -i battery-empty "Battery critically low" "Battery is at ${percent}%. Save your work and plug in now."
+            send_notify -u critical -i battery-empty "Battery critically low" "Battery is at ${percent}%. Save your work and plug in now."
         elif (( previous >= 10 && percent < 10 )); then
-            notify-send -u critical -i battery-caution "Battery critical" "Battery is at ${percent}%. Plug in now."
+            send_notify -u critical -i battery-caution "Battery critical" "Battery is at ${percent}%. Plug in now."
         elif (( previous >= 20 && percent < 20 )); then
-            notify-send -u normal -i battery-low "Battery low" "Battery is at ${percent}%."
+            send_notify -u normal -i battery-low "Battery low" "Battery is at ${percent}%."
         fi
         ;;
     charging|full|fully-charged)
@@ -36,7 +45,7 @@ case "$battery_state" in
             "$power_hook" >/dev/null 2>&1 || true
         fi
         if (( previous < 100 && percent == 100 )); then
-            notify-send -u low -i battery-full-charged "Battery full" "Battery reached 100%. You can unplug the charger."
+            send_notify -u low -i battery-full-charged "Battery full" "Battery reached 100%. You can unplug the charger."
         fi
         ;;
 esac

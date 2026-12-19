@@ -4,10 +4,12 @@
 local common = require("./lib/common.luau")
 
 local STATS_POLL_MS = 3000
+local ECO_STATS_POLL_MS = 5000
 local LOCKED_POLL_MS = 3600000
 local lastMode = nil
 local lastTime = nil
 local lastSig = nil
+local lastEco = common.isEco()
 
 local function render(force)
   if common.locked() then
@@ -31,7 +33,7 @@ local function render(force)
       fontWeight = "semibold",
     }))
   else
-    noctalia.setUpdateInterval(STATS_POLL_MS)
+    noctalia.setUpdateInterval(common.isEco() and ECO_STATS_POLL_MS or STATS_POLL_MS)
     local s = common.stats()
     local sig = table.concat({ s.cpu, s.cpuColor or "", s.temp, s.tempColor or "", s.ram, s.ramColor or "" }, "|")
     if not force and lastMode == "stats" and lastSig == sig then
@@ -65,6 +67,14 @@ end)
 
 noctalia.state.watch("deskclock.locked", function()
   render(true)
+end)
+
+noctalia.state.watch("deskclock.status", function()
+  local eco = common.isEco()
+  if eco ~= lastEco then
+    lastEco = eco
+    render(false)
+  end
 end)
 
 render(true)

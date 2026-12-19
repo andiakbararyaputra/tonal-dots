@@ -4,10 +4,12 @@
 local common = require("./lib/common.luau")
 
 local STATS_POLL_MS = 3000
+local ECO_STATS_POLL_MS = 5000
 local HIDDEN_POLL_MS = 3600000
 local hovered = false
 local lastSig = nil
 local lastVisible = nil
+local lastEco = common.isEco()
 
 local function render(force)
   if common.locked() then
@@ -28,7 +30,7 @@ local function render(force)
     barWidget.setVisible(true)
     lastVisible = true
   end
-  noctalia.setUpdateInterval(STATS_POLL_MS)
+  noctalia.setUpdateInterval(common.isEco() and ECO_STATS_POLL_MS or STATS_POLL_MS)
   local s = common.stats()
   local sig = (hovered and "H|" or "N|") .. s.cpu .. "|" .. (s.cpuColor or "")
   if hovered then
@@ -65,6 +67,14 @@ end)
 
 noctalia.state.watch("deskclock.locked", function()
   render(true)
+end)
+
+noctalia.state.watch("deskclock.status", function()
+  local eco = common.isEco()
+  if eco ~= lastEco then
+    lastEco = eco
+    render(false)
+  end
 end)
 
 render(true)

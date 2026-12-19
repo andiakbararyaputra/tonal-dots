@@ -22,5 +22,8 @@ require("hyprland-gui")
 -- For Noctalia Color templates
 require("noctalia").apply_theme()
 
+-- Eco Mode state must load before config.glass so reloads preserve eco bypass
+require("config.ecomode")
+
 -- Liquid Glass shader, dynamic tint, and translucent rim borders (must run after noctalia)
 require("config.glass").apply()

@@ -50,6 +50,7 @@ if status is-interactive
     functions -q enable_transience && enable_transience
 
     # Notify when commands longer than 10s finish (from cachyos-fish-config)
+    set -g __done_min_cmd_duration 10000
     test -f /usr/share/cachyos-fish-config/conf.d/done.fish
     and source /usr/share/cachyos-fish-config/conf.d/done.fish
 

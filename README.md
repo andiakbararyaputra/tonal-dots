@@ -12,10 +12,13 @@ Hyprland 0.57 (Lua config) + [Noctalia](https://github.com/noctalia-dev/noctalia
 - **Glass Noctalia bar and panels**: capsule bar with `contact_shadow`, auto-hiding `privacy` indicator and `output_volume` scroll pill, rounded screen corners, subtle frosted panel backdrop, MRU window switcher, compact launcher (`fetch_exchange_rates = false`) with pinned apps + app actions, readline input shortcuts, 3-column session grid, capped notification toasts (`max_visible = 4`), hot corners (bottom-left window switcher, bottom-right control center), dual-monitor focused-output OSD/notifications, auto-DND on lockscreen, disabled unused weather polling/effects, relaxed idle monitor polling (`gpu`/`disk`/`network`), and satty for screenshots (`remember_last_region = true`)/window capture/screen annotation.
 - **Desk Clock plugin** (`andiakbar/deskclock`): multi-monitor desktop clock (`eDP-1` and `HDMI-A-2`) with clickable per-app unread notification badges (auto-cleared on window focus via Hyprland `window.active`, click-to-jump to the app or notifications panel, and full clear on `SUPER + A`), a subtle zero-daemon "Now Playing" line (click to play/pause), and a zero-polling contextual status pill (`deskclock_status`) synced via Noctalia/Hyprland hooks (`sync-status.sh` + `deskclock.lua`) showing Gaming Mode, DND, Caffeine, 48Hz, Power Profile, plus clickable Scratchpad and Auto-PiP badges. The bar's left side swaps per-monitor between clock and semantic heat/load-tinted CPU/Temp/RAM stats (with diff-checked rendering and lockscreen polling pause via `session_locked`/`session_unlocked`), while desktop widgets auto-hide only when opaque tiled/fullscreen windows cover all monitors (keeping the visualizer visible behind translucent glass apps), driven natively by Hyprland Lua events (`config/hypr/config/deskclock.lua`) with adaptive float-watcher backoff, logical-size rect scaling, native workspace urgency alerts (`window.urgent`), zero `socat`, and minute-aligned clock ticks.
 - **Wallpaper-driven colors & visualizer sync**: Noctalia generates matching themes for Hyprland, kitty, alacritty and btop, and automatically syncs the desktop audio visualizer colors via `colors_changed` hook (`show_when_idle = false`).
-- **Adaptive power & Auto Gaming Mode**: `power-profile.sh` runs on startup and Noctalia battery hooks to keep `balanced` across AC (including USB-C PD) and battery above 20%, automatically switching to `power-saver` via `battery-threshold.sh` when discharging at `<= 20%` (and restoring `balanced` above 20%). Entering the `gaming` workspace (or toggling via Quick Hub) enables DND + Caffeine, hides desktop widgets, and raises the power profile (`performance` on AC, `balanced` on battery), restoring everything on exit without blocking Hyprland.
-- **Zero-daemon Quick Hub** (`SUPER + O`) & **Ephemeral OSD**: powered by `noctalia dmenu` with cached/parallelized status probing (showing live battery % & wattage, `60Hz ↔ 48Hz`, Focus Mode bar toggle, Gaming Mode, Liquid Glass, DND, Caffeine, Night Light + Warmth presets, Theme Mode, Color Scheme, Wi-Fi, Bluetooth), Monitor Layout, Wallpaper (next/random/previous/picker), Bluetooth Device connect/disconnect, Color Scheme switcher, audio output/input (mic) switching, Clear Clipboard, Reload & Sync, and a cached live keybind cheatsheet read from Hyprland's native bind descriptions (also openable directly via `SUPER + /`). Routine mode/display/palette/PiP-mute toggles report via `noctalia msg osd-show` so notification history stays clean.
+- **Adaptive power, Eco Mode & Auto Gaming Mode**: `power-profile.sh` runs on startup and Noctalia battery hooks to keep `balanced` across AC (including USB-C PD) and battery above 20%, automatically switching to `power-saver` via `battery-threshold.sh` when discharging at `<= 20%` (and restoring `balanced` above 20%). Conservative **Eco Mode** activates automatically on `power-saver` (`<= 20%`) or manually via <kbd>SUPER</kbd> + <kbd>ALT</kbd> + <kbd>E</kbd> / Quick Hub — dropping `eDP-1` to `48Hz`, switching blur `Acrylic → Kawase`, turning off glow & shadows, pausing desktop widgets/visualizer, and relaxing bar stats polling from `3s → 5s`. Entering the `gaming` workspace (or toggling via Quick Hub) enables DND + Caffeine, hides desktop widgets, and raises the power profile (`performance` on AC, `balanced` on battery), restoring everything on exit without blocking Hyprland.
+- **Zero-daemon Quick Hub** (`SUPER + O`), **Per-App Audio Mixer** & **Ephemeral OSD**: powered by `noctalia dmenu` with cached/parallelized status probing (showing live battery % & wattage, `60Hz ↔ 48Hz`, Eco Mode, Focus Mode bar toggle, Gaming Mode, Liquid Glass, DND, Caffeine, Night Light + Warmth presets, Theme Mode, Color Scheme, Wi-Fi, Bluetooth), Monitor Layout, Wallpaper (next/random/previous/picker), Bluetooth Device connect/disconnect, Color Scheme switcher, audio output/input (mic) switching, a **Per-App Audio Mixer** (per-stream mute/volume via `pactl`), Screen OCR, Focus / Pomodoro Timer controls, Clear Clipboard, Reload & Sync, and a cached live keybind cheatsheet read from Hyprland's native bind descriptions (also openable directly via `SUPER + /`). Routine mode/display/palette/PiP-mute toggles report via `noctalia msg osd-show` so notification history stays clean.
+- **Instant Screen OCR** (<kbd>SUPER</kbd> + <kbd>SHIFT</kbd> + <kbd>O</kbd> / Quick Hub): zero-daemon `slurp` + `grim` + `tesseract` + `wl-copy` region capture straight to the clipboard with OSD feedback.
+- **Zero-Daemon Focus / Pomodoro Timer** (<kbd>SUPER</kbd> + <kbd>ALT</kbd> + <kbd>F</kbd> / Quick Hub): countdown shown in the bar status pill and Desk Clock with zero CPU usage when idle.
 - **Glass Dolphin & lean background footprint**: translucent Kvantum themes (`KvMojave#` in dark mode, `KvMojaveLight#` in light mode, auto-switched by Noctalia hooks) blurred by Hyprland with a vertical icon-only toolbar on the left, `qtengine` Qt theming via `uwsm/env`, and an XDG autostart mask (`config/autostart/print-applet.desktop`) to avoid idle background RAM.
-- Battery threshold alerts (`20%` / `10%` / `5%` discharging and `100%` full), fish + starship prompt, foot/alacritty/kitty terminals.
+- **Install Doctor** (`./install.sh --doctor`): verifies symlinks, local dynamic seeds, GTK3/GTK4 `glass.css` imports, script executable permissions, and required/optional dependencies with `[OK]` / `[WARN]` / `[FAIL]` reporting.
+- Battery threshold alerts (`20%` / `10%` / `5%` discharging and `100%` full), fast fish + starship prompt (cached init scripts, no idle prompt forks), tuned foot/alacritty/kitty terminals, lean btop config.
 
 ## Screenshots
 
@@ -34,7 +37,8 @@ Built on CachyOS (Arch). Package names are for Arch; adjust for your distro.
 | Compositor and session | `hyprland` (>= 0.57, Lua config), `uwsm`, `xdg-desktop-portal-hyprland` |
 | Shell | `noctalia` (>= 5.4), `dbus` (`dbus-monitor`, for the Desk Clock plugin) |
 | Auto-PiP | `systemd` (`busctl`) |
-| Utilities | `satty`, `hyprpicker`, `libnotify` (`notify-send`) |
+| Utilities | `satty`, `hyprpicker`, `libnotify` (`notify-send`), `jq`, `python3`, `libpulse` (`pactl`), `power-profiles-daemon` (`powerprofilesctl`) |
+| Screen OCR | `tesseract`, `grim`, `slurp`, `wl-clipboard` (`wl-copy`) |
 | Terminal / CLI | `kitty`, `foot`, `alacritty`, `fish`, `starship`, `fzf`, `fd`, `zoxide`, `direnv`, `btop`, `neovim`, `fastfetch` |
 | Fonts | `ttf-jetbrains-mono-nerd`, Adwaita Sans (`adwaita-fonts`) |
 | Qt style | `kvantum`, `qtengine` (`QT_QPA_PLATFORMTHEME=qtengine` in `uwsm/env`) |
@@ -47,6 +51,7 @@ git clone https://github.com/andiakbararyaputra/tonal-dots.git ~/tonal-dots
 cd ~/tonal-dots
 ./install.sh --dry-run   # preview
 ./install.sh             # install everything
+./install.sh --doctor    # verify symlinks, seeds, GTK imports, scripts, and deps
 ```
 
 `install.sh` symlinks static configs into `~/.config` (and the plugin into `~/.local/share/noctalia/plugins`), while seeding runtime-generated files (`noctalia.lua`, `glass.css`, `kvantum.kvconfig`, terminal theme snapshots) as local copies so wallpaper and dark/light changes keep your git working tree clean. Anything already there is moved to `~/.config/tonal-dots-backup-<timestamp>/`. It never uses sudo or installs packages.
@@ -109,6 +114,8 @@ tonal-dots/
 | `SUPER + F` / `D` | Fullscreen / maximize |
 | `SUPER + ALT + Space` | Toggle floating |
 | `SUPER + J` | Toggle split |
+| `SUPER + G` / `SUPER + SHIFT + G` / `SUPER + ALT + Left/Right` | Window groups (toggle, lock, cycle tabs) |
+| `SUPER + R` | Keyboard resize submap (Arrows / `hjkl`, `Esc`/`Enter` to exit) |
 | `SUPER + Arrows` | Move focus |
 | `SUPER + SHIFT + Arrows` | Move window |
 | `SUPER + 1..0` | Go to workspace |
@@ -126,6 +133,9 @@ tonal-dots/
 | `SUPER + V` | Clipboard history |
 | `SUPER + SHIFT + B` / `C` / `N` | Cycle power profile / toggle caffeine / toggle DND |
 | `SUPER + ALT + N` / `T` | Toggle night light / toggle dark & light theme |
+| `SUPER + ALT + E` | Toggle Eco Mode |
+| `SUPER + ALT + F` | Start / pause Focus Timer |
+| `SUPER + SHIFT + O` | Screen OCR region to clipboard |
 | `SUPER + SHIFT + W` | Wallpaper picker |
 | `SUPER + Z` | Noctalia settings |
 | `SUPER + L` | Lock |

@@ -7,6 +7,7 @@ local FLOAT_FAST_MS = 1500
 local FLOAT_MED_MS = 4000
 local FLOAT_SLOW_MS = 10000
 local GAMEMODE_FILE = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/tonal-gamemode-active"
+local ECO_FILE      = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/tonal-eco-active"
 
 local GLASS_PATTERNS = {
     "^kitty$",
@@ -50,6 +51,7 @@ local float_timer = nil
 local last_float_sig = nil
 local stationary_ticks = 0
 local occluded_hidden = false
+local mode_hidden = false
 
 local function parse_toml_rects(path)
     local f = io.open(path, "r")
@@ -303,13 +305,16 @@ evaluate = function(force, from_timer)
         all_opaque_occluded = false
     end
 
-    if file_exists(GAMEMODE_FILE) then
+    if file_exists(GAMEMODE_FILE) or file_exists(ECO_FILE) then
         occluded_hidden = false
+        mode_hidden = true
     elseif all_opaque_occluded and not occluded_hidden then
         occluded_hidden = true
+        mode_hidden = false
         hl.exec_cmd("noctalia msg desktop-widgets-hide")
-    elseif not all_opaque_occluded and occluded_hidden then
+    elseif not all_opaque_occluded and (occluded_hidden or mode_hidden) then
         occluded_hidden = false
+        mode_hidden = false
         hl.exec_cmd("noctalia msg desktop-widgets-show")
     end
 

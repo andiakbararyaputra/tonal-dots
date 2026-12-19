@@ -6,6 +6,7 @@ local VARIANT_ACRYLIC = 8
 local RUNTIME_DIR   = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
 local DISABLED_FILE = RUNTIME_DIR .. "/tonal-glass-disabled"
 local GAMEMODE_FILE = RUNTIME_DIR .. "/tonal-gamemode-active"
+local ECO_FILE      = RUNTIME_DIR .. "/tonal-eco-active"
 
 local M = {}
 
@@ -19,6 +20,7 @@ local function file_exists(path)
 end
 
 local gaming_bypass = file_exists(GAMEMODE_FILE)
+local eco_bypass    = file_exists(ECO_FILE)
 
 local function extract_hex(color_str, fallback)
     if type(color_str) ~= "string" then
@@ -91,7 +93,7 @@ local function build_blur_config(use_acrylic, is_light, palette)
     local tint_rgb = is_light
         and blend_hex("f4f8ff", palette.primary, 0.12)
         or blend_hex(palette.surface, blend_hex("d8e6f8", palette.primary, 0.35), 0.35)
-    local tint_alpha = is_light and "52" or "2e"
+    local tint_alpha = is_light and "5a" or "38"
 
     return {
         enabled = true,
@@ -104,10 +106,10 @@ local function build_blur_config(use_acrylic, is_light, palette)
         popups = true,
         popups_ignorealpha = 0.15,
         noise = is_light and 0.012 or 0.014,
-        contrast = is_light and 0.92 or 0.96,
-        brightness = is_light and 1.12 or 0.95,
+        contrast = is_light and 0.95 or 1.00,
+        brightness = is_light and 1.10 or 0.95,
         vibrancy = is_light and 0.18 or 0.22,
-        vibrancy_darkness = is_light and 0.05 or 0.14,
+        vibrancy_darkness = is_light and 0.05 or 0.16,
         acrylic = {
             refraction = 28,
             bulb = 72,
@@ -123,18 +125,18 @@ local function build_borders(is_light, palette)
         return {
             active_border = {
                 colors = {
-                    "rgba(ffffffd9)",
-                    "rgba(ffffff4d)",
-                    "rgba(" .. palette.primary .. "88)",
-                    "rgba(ffffffbf)",
+                    "rgba(ffffffe0)",
+                    "rgba(ffffff55)",
+                    "rgba(" .. palette.primary .. "99)",
+                    "rgba(ffffffc8)",
                 },
                 angle = 45,
             },
             inactive_border = {
                 colors = {
-                    "rgba(ffffff80)",
-                    "rgba(ffffff2b)",
-                    "rgba(ffffff66)",
+                    "rgba(ffffff8c)",
+                    "rgba(ffffff33)",
+                    "rgba(ffffff70)",
                 },
                 angle = 45,
             },
@@ -144,18 +146,18 @@ local function build_borders(is_light, palette)
     return {
         active_border = {
             colors = {
-                "rgba(ffffffa8)",
-                "rgba(ffffff2e)",
-                "rgba(" .. palette.primary .. "8c)",
-                "rgba(ffffff80)",
+                "rgba(ffffffb8)",
+                "rgba(ffffff36)",
+                "rgba(" .. palette.primary .. "a0)",
+                "rgba(ffffff8c)",
             },
             angle = 45,
         },
         inactive_border = {
             colors = {
-                "rgba(ffffff42)",
-                "rgba(" .. palette.surface .. "55)",
-                "rgba(ffffff2b)",
+                "rgba(ffffff52)",
+                "rgba(" .. palette.surface .. "5c)",
+                "rgba(ffffff36)",
             },
             angle = 45,
         },
@@ -233,16 +235,26 @@ function M.is_enabled()
 end
 
 function M.is_active()
-    return M.is_enabled() and not (gaming_bypass or file_exists(GAMEMODE_FILE))
+    return M.is_enabled() and not gaming_bypass and not eco_bypass
 end
 
 function M.apply(reload_palette, from_bypass)
     if not from_bypass then
         gaming_bypass = file_exists(GAMEMODE_FILE)
+        eco_bypass = file_exists(ECO_FILE)
     end
     local palette = load_palette(reload_palette == true)
     local is_light = hex_luma(palette.surface) >= 0.5
     local use_acrylic = M.is_active()
+
+    local shadow_cfg = eco_bypass
+        and { enabled = false }
+        or {
+            enabled = true,
+            range = 18,
+            render_power = 2,
+            color = "rgba(00000033)",
+        }
 
     hl.config({
         general = {
@@ -251,6 +263,7 @@ function M.apply(reload_palette, from_bypass)
         decoration = {
             blur = build_blur_config(use_acrylic, is_light, palette),
             glow = build_glow(use_acrylic, is_light),
+            shadow = shadow_cfg,
         },
     })
 end
@@ -266,6 +279,11 @@ end
 
 function M.set_gaming_bypass(flag)
     gaming_bypass = (flag == true)
+    M.apply(false, true)
+end
+
+function M.set_eco_bypass(flag)
+    eco_bypass = (flag == true)
     M.apply(false, true)
 end
 

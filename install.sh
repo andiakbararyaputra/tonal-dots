@@ -62,18 +62,20 @@ for l in "${LINKS[@]}" "${SEEDS[@]}"; do
 done
 
 DRY_RUN=0
+DOCTOR=0
 ONLY=()
 
 usage() {
     cat <<EOF
-Usage: ./install.sh [--dry-run] [--only NAME...]
+Usage: ./install.sh [--dry-run] [--doctor] [--only NAME...]
 
 Symlinks static configs in this repo into your home directory and seeds dynamic files.
 Existing files are moved to $CONFIG_HOME/tonal-dots-backup-<timestamp>/.
 
 Options:
   -n, --dry-run     Show what would happen without changing anything
-  -o, --only NAME   Install only the given components (repeatable)
+  -d, --doctor      Verify symlinks, seeds, GTK imports, script permissions, and deps
+  -o, --only NAME   Install (or check) only the given components (repeatable)
   -l, --list        List available components
   -h, --help        Show this help
 
@@ -84,6 +86,7 @@ EOF
 while (($#)); do
     case "$1" in
         -n|--dry-run) DRY_RUN=1 ;;
+        -d|--doctor) DOCTOR=1 ;;
         -o|--only)
             shift
             while (($#)) && [[ $1 != -* ]]; do ONLY+=("$1"); shift; done
@@ -113,6 +116,119 @@ selected() {
     for n in "${ONLY[@]}"; do [[ $n == "$1" ]] && return 0; done
     return 1
 }
+
+run_doctor() {
+    local ok=0 warn=0 fail=0
+    local entry name src target resolved gtk_file script_file dep
+
+    doc_ok()   { printf '  [OK]   %s\n' "$1"; ok=$((ok + 1)); }
+    doc_warn() { printf '  [WARN] %s\n' "$1"; warn=$((warn + 1)); }
+    doc_fail() { printf '  [FAIL] %s\n' "$1"; fail=$((fail + 1)); }
+
+    echo "Symlinks (LINKS):"
+    for entry in "${LINKS[@]}"; do
+        IFS='|' read -r name src target <<<"$entry"
+        selected "$name" || continue
+        src="$REPO/$src"
+        if [[ -L $target && "$(readlink -f "$target" 2>/dev/null || true)" == "$(readlink -f "$src" 2>/dev/null || true)" ]]; then
+            doc_ok "$name: $target"
+        elif [[ -L $target || -e $target ]]; then
+            doc_fail "$name: $target does not point to $src"
+        else
+            doc_fail "$name: missing symlink $target -> $src"
+        fi
+    done
+
+    echo
+    echo "Dynamic seeds (SEEDS):"
+    for entry in "${SEEDS[@]}"; do
+        IFS='|' read -r name src target <<<"$entry"
+        selected "$name" || continue
+        if [[ -L $target ]]; then
+            resolved="$(readlink -f "$target" 2>/dev/null || true)"
+            if [[ $resolved == "$REPO/"* ]]; then
+                doc_warn "$name: $target is symlinked to repo (should be a local copy)"
+                continue
+            fi
+        fi
+        if [[ -e $target ]]; then
+            doc_ok "$name: $target"
+        else
+            doc_fail "$name: missing local seed $target"
+        fi
+    done
+    if selected "foot" || selected "alacritty" || selected "noctalia"; then
+        for sf in "$STATE_HOME/noctalia/foot-mode.ini" "$STATE_HOME/noctalia/alacritty-mode.toml"; do
+            if [[ -f $sf ]]; then
+                doc_ok "state: $sf"
+            else
+                doc_warn "state: missing $sf (run ./install.sh to seed)"
+            fi
+        done
+    fi
+
+    echo
+    echo "GTK glass imports:"
+    for gtk_file in "$CONFIG_HOME/gtk-3.0/gtk.css" "$CONFIG_HOME/gtk-4.0/gtk.css"; do
+        if [[ ! -f $gtk_file ]]; then
+            doc_warn "$gtk_file missing (add @import url(\"glass.css\"); for GTK glass)"
+        elif grep -Eq '^[[:space:]]*@import[[:space:]]+(url\()?["'\'']?glass\.css["'\'']?\)?[[:space:]]*;' "$gtk_file"; then
+            doc_ok "$gtk_file imports glass.css"
+        else
+            doc_warn "$gtk_file does not import glass.css"
+        fi
+    done
+
+    echo
+    echo "Script permissions:"
+    local had_nullglob=0
+    shopt -q nullglob && had_nullglob=1
+    shopt -s nullglob
+    for script_file in "$REPO/config/hypr/scripts/"*.sh "$REPO/config/noctalia/hooks/"*.sh; do
+        if [[ -x $script_file ]]; then
+            doc_ok "${script_file#"$REPO/"}"
+        else
+            doc_fail "${script_file#"$REPO/"} is not executable (run chmod +x)"
+        fi
+    done
+    for script_file in "$REPO/local/share/noctalia/plugins/deskclock/"*.sh; do
+        if [[ -x $script_file ]]; then
+            doc_ok "${script_file#"$REPO/"}"
+        else
+            doc_warn "${script_file#"$REPO/"} is not executable (invoked via bash; chmod +x recommended)"
+        fi
+    done
+    ((had_nullglob)) || shopt -u nullglob
+
+    echo
+    echo "Required dependencies:"
+    for dep in hyprland noctalia jq python3; do
+        if command -v "$dep" >/dev/null 2>&1; then
+            doc_ok "$dep ($(command -v "$dep"))"
+        else
+            doc_fail "$dep not found in PATH"
+        fi
+    done
+
+    echo
+    echo "Optional dependencies:"
+    for dep in pactl powerprofilesctl tesseract grim slurp wl-copy satty hyprpicker dbus-monitor; do
+        if command -v "$dep" >/dev/null 2>&1; then
+            doc_ok "$dep ($(command -v "$dep"))"
+        else
+            doc_warn "$dep not found in PATH"
+        fi
+    done
+
+    echo
+    echo "Doctor summary: $ok OK, $warn WARN, $fail FAIL"
+    ((fail == 0))
+}
+
+if ((DOCTOR)); then
+    run_doctor
+    exit $?
+fi
 
 backup_rel() {
     local target="$1"

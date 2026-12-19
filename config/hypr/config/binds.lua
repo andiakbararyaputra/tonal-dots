@@ -18,6 +18,40 @@ hl.bind(mainMod .. " + D",           hl.dsp.window.fullscreen({ mode = 1 }), { d
 hl.bind(mainMod .. " + F",           hl.dsp.window.fullscreen(), { desc = "[Window] Toggle fullscreen" })
 hl.bind(mainMod .. " + J",           hl.dsp.layout("togglesplit"), { desc = "[Window] Toggle split orientation" })
 
+-- Window groups (tabbed windows)
+hl.bind(mainMod .. " + G",           hl.dsp.group.toggle(), { desc = "[Window] Toggle window group" })
+hl.bind(mainMod .. " + SHIFT + G",   hl.dsp.group.lock(), { desc = "[Window] Lock/unlock active group" })
+hl.bind(mainMod .. " + ALT + Left",  hl.dsp.group.prev(), { desc = "[Window] Previous window in group" })
+hl.bind(mainMod .. " + ALT + Right", hl.dsp.group.next(), { desc = "[Window] Next window in group" })
+
+-- Keyboard resize submap
+local function enter_resize_submap()
+    hl.dispatch(hl.dsp.submap("resize"))
+    hl.exec_cmd(noctCall .. "osd-show arrows-move 'Resize Mode (Esc/Enter)'")
+end
+
+local function exit_resize_submap()
+    hl.dispatch(hl.dsp.submap("reset"))
+    hl.exec_cmd(noctCall .. "osd-show arrows-move 'Resize Mode: Off'")
+end
+
+hl.bind(mainMod .. " + R", enter_resize_submap, { desc = "[Window] Enter keyboard resize mode" })
+
+hl.define_submap("resize", function()
+    hl.bind("Right", hl.dsp.window.resize({ x = 30,  y = 0,   relative = true }), { repeating = true, desc = "[Resize] Wider" })
+    hl.bind("Left",  hl.dsp.window.resize({ x = -30, y = 0,   relative = true }), { repeating = true, desc = "[Resize] Narrower" })
+    hl.bind("Up",    hl.dsp.window.resize({ x = 0,   y = -30, relative = true }), { repeating = true, desc = "[Resize] Shorter" })
+    hl.bind("Down",  hl.dsp.window.resize({ x = 0,   y = 30,  relative = true }), { repeating = true, desc = "[Resize] Taller" })
+    hl.bind("l",     hl.dsp.window.resize({ x = 30,  y = 0,   relative = true }), { repeating = true, desc = "[Resize] Wider" })
+    hl.bind("h",     hl.dsp.window.resize({ x = -30, y = 0,   relative = true }), { repeating = true, desc = "[Resize] Narrower" })
+    hl.bind("k",     hl.dsp.window.resize({ x = 0,   y = -30, relative = true }), { repeating = true, desc = "[Resize] Shorter" })
+    hl.bind("j",     hl.dsp.window.resize({ x = 0,   y = 30,  relative = true }), { repeating = true, desc = "[Resize] Taller" })
+
+    hl.bind("Escape",          exit_resize_submap, { desc = "[Resize] Exit resize mode" })
+    hl.bind("Return",          exit_resize_submap, { desc = "[Resize] Exit resize mode" })
+    hl.bind(mainMod .. " + R", exit_resize_submap, { desc = "[Resize] Exit resize mode" })
+end)
+
 -- Change focus
 hl.bind(mainMod .. " + Left",  hl.dsp.focus({ direction = "left" }), { desc = "[Window] Focus window left" })
 hl.bind(mainMod .. " + Right", hl.dsp.focus({ direction = "right" }), { desc = "[Window] Focus window right" })
@@ -118,11 +152,14 @@ hl.bind("Print",                       hl.dsp.exec_cmd(noctCall .. "screenshot-r
 hl.bind(mainMod .. " + Print",         hl.dsp.exec_cmd(noctCall .. "screenshot-fullscreen"), { desc = "[Capture] Screenshot fullscreen (opens in Satty)" })
 hl.bind(mainMod .. " + ALT + Print",   hl.dsp.exec_cmd(noctCall .. "screenshot-window"), { desc = "[Capture] Screenshot active window (opens in Satty)" })
 hl.bind(mainMod .. " + SHIFT + Print", hl.dsp.exec_cmd(noctCall .. "annotate"), { desc = "[Capture] Annotate current screen" })
+hl.bind(mainMod .. " + SHIFT + O",     hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/ocr-region.sh"), { desc = "[Capture] OCR region to clipboard" })
 
 -- Quick Toggles & Theming
 hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd(noctCall .. "power-cycle"), { desc = "[Toggle] Cycle power profile (saver / balanced / perf)" })
 hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/quick-hub.sh --toggle-caffeine"), { desc = "[Toggle] Toggle Caffeine (prevent sleep)" })
 hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/quick-hub.sh --toggle-dnd"), { desc = "[Toggle] Toggle Do Not Disturb" })
+hl.bind(mainMod .. " + ALT + E",   hl.dsp.exec_cmd("hyprctl eval 'require(\"config.ecomode\").toggle()'"), { desc = "[Toggle] Toggle Eco Mode (48Hz + low GPU)" })
+hl.bind(mainMod .. " + ALT + F",   hl.dsp.exec_cmd(noctCall .. "plugin andiakbar/deskclock:status all \"pomo:toggle\""), { desc = "[Toggle] Start/pause Focus Timer" })
 hl.bind(mainMod .. " + ALT + N",   hl.dsp.exec_cmd(noctCall .. "nightlight-force-toggle"), { desc = "[Toggle] Toggle Night Light (warm screen)" })
 hl.bind(mainMod .. " + ALT + T",   hl.dsp.exec_cmd(noctCall .. "theme-mode-toggle"), { desc = "[Toggle] Toggle dark / light theme" })
 hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(noctCall .. "panel-toggle wallpaper"), { desc = "[Shell] Open wallpaper picker" })

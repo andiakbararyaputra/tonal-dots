@@ -16,6 +16,18 @@ function M.locked()
   return noctalia.state.get("deskclock.locked") == true
 end
 
+function M.isEco()
+  local s = noctalia.state.get("deskclock.status")
+  return type(s) == "table" and s.eco == true
+end
+
+function M.formatDuration(sec)
+  local total = math.max(0, math.floor(tonumber(sec) or 0))
+  local mins = math.floor(total / 60)
+  local rem = total % 60
+  return string.format("%02d:%02d", mins, rem)
+end
+
 function M.msToNextMinute()
   local sec = tonumber(noctalia.formatTime("{:%S}")) or 0
   return math.max(1000, (60 - sec) * 1000 + 250)

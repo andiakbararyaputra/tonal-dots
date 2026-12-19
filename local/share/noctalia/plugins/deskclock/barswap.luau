@@ -84,8 +84,12 @@ function onIpc(event, payload)
   end
 end
 
-noctalia.state.set("deskclock.locked", false)
-noctalia.state.set("deskclock.media", "")
+if noctalia.state.get("deskclock.locked") ~= false then
+  noctalia.state.set("deskclock.locked", false)
+end
+if noctalia.state.get("deskclock.media") ~= "" then
+  noctalia.state.set("deskclock.media", "")
+end
 
 noctalia.runAsync({
   "sh",

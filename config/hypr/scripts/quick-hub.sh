@@ -6,6 +6,54 @@ runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 cache_home="${XDG_CACHE_HOME:-$HOME/.cache}"
 caffeine_file="$runtime_dir/tonal-caffeine-active"
+eco_file="$runtime_dir/tonal-eco-active"
+gamemode_file="$runtime_dir/tonal-gamemode-active"
+glass_disabled_file="$runtime_dir/tonal-glass-disabled"
+
+# Nerd Font icons (verified in JetBrainsMono Nerd Font).
+readonly ICO_POWER=$'\uf0e7'
+readonly ICO_HZ=$'\uf0e4'
+readonly ICO_MONITOR=$'\uf108'
+readonly ICO_MOON=$'\uf186'
+readonly ICO_TEMP=$'\uf2c9'
+readonly ICO_SUN=$'\uf185'
+readonly ICO_ECO=$'\uf06c'
+readonly ICO_EYE_OFF=$'\uf070'
+readonly ICO_EYE=$'\uf06e'
+readonly ICO_GAME=$'\uf11b'
+readonly ICO_GLASS=$'\uf219'
+readonly ICO_DND=$'\uf1f6'
+readonly ICO_CAFFEINE=$'\uf0f4'
+readonly ICO_TIMER=$'\uf017'
+readonly ICO_HOUR_1=$'\uf251'
+readonly ICO_HOUR_2=$'\uf252'
+readonly ICO_HOUR_3=$'\uf253'
+readonly ICO_PAUSE=$'\uf04c'
+readonly ICO_PLAY=$'\uf04b'
+readonly ICO_RESET=$'\uf0e2'
+readonly ICO_OCR=$'\uf031'
+readonly ICO_THEME=$'\uf042'
+readonly ICO_PALETTE=$'\uf1fc'
+readonly ICO_WALL=$'\uf03e'
+readonly ICO_WIFI=$'\uf1eb'
+readonly ICO_BT=$'\uf293'
+readonly ICO_BT_DEV=$'\uf294'
+readonly ICO_MIXER=$'\uf1de'
+readonly ICO_VOL_UP=$'\uf028'
+readonly ICO_VOL_DOWN=$'\uf027'
+readonly ICO_VOL_OFF=$'\uf026'
+readonly ICO_MIC=$'\uf130'
+readonly ICO_TRASH=$'\uf1f8'
+readonly ICO_SYNC=$'\uf021'
+readonly ICO_KEYS=$'\uf11c'
+readonly ICO_NEXT=$'\uf061'
+readonly ICO_PREV=$'\uf060'
+readonly ICO_SHUFFLE=$'\uf074'
+readonly ICO_CHECK=$'\uf00c'
+readonly ICO_PLUS=$'\uf067'
+readonly ICO_MINUS=$'\uf068'
+readonly ICO_MIRROR=$'\uf24d'
+readonly ICO_EXTEND=$'\uf07e'
 
 sync_status() {
     [[ -x "$config_home/noctalia/hooks/sync-status.sh" ]] && "$config_home/noctalia/hooks/sync-status.sh" >/dev/null 2>&1 || true
@@ -92,38 +140,38 @@ switch_monitor_layout() {
 
     if [[ -n "$ext" ]]; then
         menu=$(printf '%s\n' \
-            "Laptop Only ($edp)" \
-            "External Only ($ext)" \
-            "Extend — External Right ($ext)" \
-            "Mirror — $ext Mirrors $edp" \
-            "Auto / Reset Monitors")
+            "${ICO_MONITOR}  Laptop Only ($edp)" \
+            "${ICO_MONITOR}  External Only ($ext)" \
+            "${ICO_EXTEND}  Extend — External Right ($ext)" \
+            "${ICO_MIRROR}  Mirror — $ext Mirrors $edp" \
+            "${ICO_SYNC}  Auto / Reset Monitors")
     else
         menu=$(printf '%s\n' \
-            "Laptop Only ($edp)" \
-            "Auto / Reset Monitors")
+            "${ICO_MONITOR}  Laptop Only ($edp)" \
+            "${ICO_SYNC}  Auto / Reset Monitors")
     fi
 
     choice="$(printf '%s\n' "$menu" | noctalia dmenu -p "Monitor Layout" || true)"
     [[ -n "$choice" ]] || exit 0
 
     case "$choice" in
-        "Laptop Only "*)
+        *"Laptop Only "*)
             hyprctl keyword monitor "${edp},preferred,auto,auto" >/dev/null 2>&1
             [[ -n "$ext" ]] && hyprctl keyword monitor "${ext},disable" >/dev/null 2>&1 || true
             ;;
-        "External Only "*)
+        *"External Only "*)
             hyprctl keyword monitor "${ext},preferred,auto,auto" >/dev/null 2>&1
             hyprctl keyword monitor "${edp},disable" >/dev/null 2>&1
             ;;
-        "Extend "*)
+        *"Extend "*)
             hyprctl keyword monitor "${edp},preferred,0x0,auto" >/dev/null 2>&1
             hyprctl keyword monitor "${ext},preferred,auto-right,auto" >/dev/null 2>&1
             ;;
-        "Mirror "*)
+        *"Mirror "*)
             hyprctl keyword monitor "${edp},preferred,0x0,auto" >/dev/null 2>&1
             hyprctl keyword monitor "${ext},preferred,auto,auto,mirror,${edp}" >/dev/null 2>&1
             ;;
-        "Auto / Reset Monitors")
+        *"Auto / Reset Monitors"*)
             hyprctl reload >/dev/null 2>&1
             ;;
     esac
@@ -133,30 +181,31 @@ switch_wallpaper() {
     local choice
     choice="$(
         printf '%s\n' \
-            "Next Wallpaper" \
-            "Random Wallpaper" \
-            "Previous Wallpaper" \
-            "Open Wallpaper Picker" |
+            "${ICO_NEXT}  Next Wallpaper" \
+            "${ICO_SHUFFLE}  Random Wallpaper" \
+            "${ICO_PREV}  Previous Wallpaper" \
+            "${ICO_WALL}  Open Wallpaper Picker" |
             noctalia dmenu -p "Wallpaper" || true
     )"
     [[ -n "$choice" ]] || exit 0
 
     case "$choice" in
-        "Next Wallpaper")        noctalia msg wallpaper-next ;;
-        "Random Wallpaper")      noctalia msg wallpaper-random ;;
-        "Previous Wallpaper")    noctalia msg wallpaper-previous ;;
-        "Open Wallpaper Picker") noctalia msg panel-toggle wallpaper ;;
+        *"Next Wallpaper"*)        noctalia msg wallpaper-next ;;
+        *"Random Wallpaper"*)      noctalia msg wallpaper-random ;;
+        *"Previous Wallpaper"*)    noctalia msg wallpaper-previous ;;
+        *"Open Wallpaper Picker"*) noctalia msg panel-toggle wallpaper ;;
     esac
 }
 
 switch_bluetooth_device() {
     command -v bluetoothctl >/dev/null || exit 0
     local bt_state
-    bt_state="$(noctalia msg bluetooth-status 2>/dev/null | tr -d '[:space:]' || echo unknown)"
+    bt_state="$(noctalia msg bluetooth-status 2>/dev/null || echo unknown)"
+    bt_state="${bt_state//[[:space:]]/}"
     if [[ "$bt_state" == "off" || "$bt_state" == "disabled" ]]; then
         local enable_choice
-        enable_choice="$(printf 'Enable Bluetooth\n' | noctalia dmenu -p "Bluetooth" || true)"
-        if [[ "$enable_choice" == "Enable Bluetooth" ]]; then
+        enable_choice="$(printf '%s  Enable Bluetooth\n' "$ICO_BT" | noctalia dmenu -p "Bluetooth" || true)"
+        if [[ "$enable_choice" == *"Enable Bluetooth"* ]]; then
             noctalia msg bluetooth-enable >/dev/null 2>&1 || true
         fi
         exit 0
@@ -174,10 +223,10 @@ switch_bluetooth_device() {
         [[ "$line" =~ ^Device[[:space:]]+([0-9A-Fa-f:]{17})[[:space:]]+(.*)$ ]] || continue
         mac="${BASH_REMATCH[1]}"
         name="${BASH_REMATCH[2]}"
-        if grep -qF "$mac" <<<"$connected"; then
-            mark="* "
+        if [[ "$connected" == *"$mac"* ]]; then
+            mark="${ICO_CHECK}  "
         else
-            mark="  "
+            mark="${ICO_BT_DEV}  "
         fi
         entries+="${mark}${name}"$'\t'"${mac}"$'\n'
     done <<<"$paired"
@@ -188,10 +237,10 @@ switch_bluetooth_device() {
 
     mac="${selected##*$'\t'}"
     name="${selected%$'\t'*}"
-    name="${name#\* }"
-    name="${name#  }"
+    name="${name#"${ICO_CHECK}  "}"
+    name="${name#"${ICO_BT_DEV}  "}"
 
-    if grep -qF "$mac" <<<"$connected"; then
+    if [[ "$connected" == *"$mac"* ]]; then
         if bluetoothctl disconnect "$mac" >/dev/null 2>&1; then
             noctalia msg notification-show "Bluetooth" "Disconnected from ${name}" >/dev/null 2>&1 || true
         else
@@ -238,27 +287,26 @@ switch_color_scheme() {
     )
 
     for item in "${wallpaper_schemes[@]}"; do
-        mark="  "
-        [[ "$cur_src" == "wallpaper" && "$cur_name" == "$item" ]] && mark="* "
+        mark="   "
+        [[ "$cur_src" == "wallpaper" && "$cur_name" == "$item" ]] && mark="${ICO_CHECK}  "
         menu+="${mark}[Wallpaper] ${item}"$'\n'
     done
     for item in "${builtin_schemes[@]}"; do
-        mark="  "
-        [[ "$cur_src" == "builtin" && "$cur_name" == "$item" ]] && mark="* "
-        menu+="${mark}[Builtin] ${item}"$'\n'
+        mark="   "
+        [[ "$cur_src" == "builtin" && "$cur_name" == "$item" ]] && mark="${ICO_CHECK}  "
+        menu+="${mark}[Builtin]   ${item}"$'\n'
     done
 
     choice="$(printf '%s' "$menu" | noctalia dmenu -p "Color Scheme ($cur_name)" || true)"
     [[ -n "$choice" ]] || exit 0
-    choice="${choice#\* }"
-    choice="${choice#  }"
 
-    if [[ "$choice" == "[Wallpaper] "* ]]; then
+    if [[ "$choice" == *"[Wallpaper]"* ]]; then
         src="wallpaper"
-        target="${choice#\[Wallpaper\] }"
-    elif [[ "$choice" == "[Builtin] "* ]]; then
+        target="${choice#*\[Wallpaper\] }"
+    elif [[ "$choice" == *"[Builtin]"* ]]; then
         src="builtin"
-        target="${choice#\[Builtin\] }"
+        target="${choice#*\[Builtin\]}"
+        target="${target#"${target%%[![:space:]]*}"}"
     else
         exit 0
     fi
@@ -271,32 +319,161 @@ switch_nightlight_warmth() {
     local choice
     choice="$(
         printf '%s\n' \
-            "Warm (3500K)" \
-            "Balanced (4000K)" \
-            "Mild (4800K)" \
-            "Daylight / Reset" |
+            "${ICO_TEMP}  Warm (3500K)" \
+            "${ICO_TEMP}  Balanced (4000K)" \
+            "${ICO_TEMP}  Mild (4800K)" \
+            "${ICO_SUN}  Daylight / Reset" |
             noctalia dmenu -p "Night Light Warmth" || true
     )"
     [[ -n "$choice" ]] || exit 0
 
     case "$choice" in
-        "Warm (3500K)")
+        *"Warm (3500K)"*)
             noctalia msg nightlight-temperature-set 3500 >/dev/null 2>&1 || true
             osd temperature-sun "Night Light · 3500K"
             ;;
-        "Balanced (4000K)")
+        *"Balanced (4000K)"*)
             noctalia msg nightlight-temperature-set 4000 >/dev/null 2>&1 || true
             osd temperature-sun "Night Light · 4000K"
             ;;
-        "Mild (4800K)")
+        *"Mild (4800K)"*)
             noctalia msg nightlight-temperature-set 4800 >/dev/null 2>&1 || true
             osd temperature-sun "Night Light · 4800K"
             ;;
-        "Daylight / Reset")
+        *"Daylight / Reset"*)
             noctalia msg nightlight-temperature-clear >/dev/null 2>&1 || true
             osd sun "Night Light · Default"
             ;;
     esac
+}
+
+focus_timer_menu() {
+    local choice
+    choice="$(
+        printf '%s\n' \
+            "${ICO_HOUR_1}  25m Pomodoro — Start" \
+            "${ICO_HOUR_2}  15m Focus — Start" \
+            "${ICO_HOUR_3}  5m Short Break — Start" \
+            "${ICO_TIMER}  50m Deep Work — Start" \
+            "${ICO_PAUSE}  Pause / Resume — Toggle Timer" \
+            "${ICO_RESET}  Reset — Stop & Clear" |
+            noctalia dmenu -p "Focus Timer" || true
+    )"
+    [[ -n "$choice" ]] || exit 0
+
+    case "$choice" in
+        *"25m Pomodoro"*)
+            noctalia msg plugin andiakbar/deskclock:status all "pomo:start:25" >/dev/null 2>&1 || true
+            osd clock "Focus Timer · 25m"
+            ;;
+        *"15m Focus"*)
+            noctalia msg plugin andiakbar/deskclock:status all "pomo:start:15" >/dev/null 2>&1 || true
+            osd clock "Focus Timer · 15m"
+            ;;
+        *"5m Short Break"*)
+            noctalia msg plugin andiakbar/deskclock:status all "pomo:start:5" >/dev/null 2>&1 || true
+            osd clock "Focus Timer · 5m"
+            ;;
+        *"50m Deep Work"*)
+            noctalia msg plugin andiakbar/deskclock:status all "pomo:start:50" >/dev/null 2>&1 || true
+            osd clock "Focus Timer · 50m"
+            ;;
+        *"Pause / Resume"*)
+            noctalia msg plugin andiakbar/deskclock:status all "pomo:toggle" >/dev/null 2>&1 || true
+            osd clock "Focus Timer · Toggled"
+            ;;
+        *"Reset"*)
+            noctalia msg plugin andiakbar/deskclock:status all "pomo:reset" >/dev/null 2>&1 || true
+            osd clock "Focus Timer · Reset"
+            ;;
+    esac
+}
+
+run_screen_ocr() {
+    local ocr_script="$config_home/hypr/scripts/ocr-region.sh"
+    if [[ -x "$ocr_script" ]]; then
+        exec "$ocr_script"
+    fi
+    noctalia msg notification-show "Screen OCR" "ocr-region.sh not found or not executable" >/dev/null 2>&1 || true
+}
+
+stream_status_label() {
+    local idx="$1"
+    pactl -f json list sink-inputs 2>/dev/null | jq -r --argjson i "$idx" '
+        .[] | select(.index == $i) |
+        ([.volume[]? | .value_percent // "0%" | rtrimstr("%") | tonumber] |
+            if length > 0 then (add / length | round) else 0 end) as $pct |
+        if .mute then "Muted" else "\($pct)%" end
+    ' 2>/dev/null | head -n1 || true
+}
+
+app_volume_mixer() {
+    command -v pactl >/dev/null && command -v jq >/dev/null || exit 0
+    local entries selected idx app_label action state
+    entries="$(
+        pactl -f json list sink-inputs 2>/dev/null |
+            jq -r --arg vol "$ICO_VOL_UP" --arg mute "$ICO_VOL_OFF" '
+                .[] |
+                (.properties["application.name"] // .properties["node.name"] // ("Stream #" + (.index | tostring))) as $app |
+                (.properties["media.name"] // "") as $media |
+                (if ($media != "" and $media != $app and $media != "playback" and $media != "AudioStream")
+                    then ($app + " (" + ($media | .[0:28]) + ")")
+                    else $app end) as $label |
+                ([.volume[]? | .value_percent // "0%" | rtrimstr("%") | tonumber] |
+                    if length > 0 then (add / length | round) else 0 end) as $pct |
+                (if .mute then $mute else $vol end) as $ico |
+                (if .mute then " [MUTED]" else "" end) as $tag |
+                "\($ico)  \($label) — \($pct)%\($tag)\t\(.index)"
+            ' 2>/dev/null || true
+    )"
+
+    if [[ -z "$entries" ]]; then
+        noctalia msg notification-show "Audio Mixer" "No active audio streams" >/dev/null 2>&1 || true
+        exit 0
+    fi
+
+    selected="$(printf '%s\n' "$entries" | noctalia dmenu -p "App Volume Mixer" || true)"
+    [[ -n "$selected" ]] || exit 0
+
+    idx="${selected##*$'\t'}"
+    [[ "$idx" =~ ^[0-9]+$ ]] || exit 0
+    app_label="${selected%$'\t'*}"
+    app_label="${app_label#"${ICO_VOL_UP}  "}"
+    app_label="${app_label#"${ICO_VOL_OFF}  "}"
+    app_label="${app_label% — *}"
+
+    action="$(
+        printf '%s\n' \
+            "${ICO_VOL_OFF}  Toggle Mute" \
+            "${ICO_PLUS}  +10%" \
+            "${ICO_MINUS}  -10%" \
+            "${ICO_VOL_UP}  100%" \
+            "${ICO_VOL_DOWN}  75%" \
+            "${ICO_VOL_DOWN}  50%" \
+            "${ICO_VOL_DOWN}  25%" |
+            noctalia dmenu -p "Mixer: ${app_label}" || true
+    )"
+    [[ -n "$action" ]] || exit 0
+
+    case "$action" in
+        *"Toggle Mute"*) pactl set-sink-input-mute "$idx" toggle >/dev/null 2>&1 || true ;;
+        *"+10%"*)        pactl set-sink-input-volume "$idx" +10% >/dev/null 2>&1 || true ;;
+        *"-10%"*)        pactl set-sink-input-volume "$idx" -10% >/dev/null 2>&1 || true ;;
+        *"100%"*)        pactl set-sink-input-volume "$idx" 100% >/dev/null 2>&1 || true ;;
+        *"75%"*)         pactl set-sink-input-volume "$idx" 75% >/dev/null 2>&1 || true ;;
+        *"50%"*)         pactl set-sink-input-volume "$idx" 50% >/dev/null 2>&1 || true ;;
+        *"25%"*)         pactl set-sink-input-volume "$idx" 25% >/dev/null 2>&1 || true ;;
+        *) exit 0 ;;
+    esac
+
+    state="$(stream_status_label "$idx")"
+    if [[ "$state" == "Muted" ]]; then
+        osd volume-x "${app_label} · Muted"
+    elif [[ -n "$state" ]]; then
+        osd volume "${app_label} · ${state}"
+    else
+        osd volume "${app_label} updated"
+    fi
 }
 
 toggle_focus_bar() {
@@ -320,8 +497,8 @@ switch_audio_sink() {
     default_sink="$(pactl get-default-sink 2>/dev/null || true)"
     selected="$(
         pactl -f json list sinks 2>/dev/null |
-            jq -r --arg def "$default_sink" \
-                '.[] | (if .name == $def then "* " else "  " end) + (.description // .name) + "\t" + .name' |
+            jq -r --arg def "$default_sink" --arg chk "$ICO_CHECK" --arg vol "$ICO_VOL_UP" \
+                '.[] | (if .name == $def then $chk else $vol end) + "  " + (.description // .name) + "\t" + .name' |
             noctalia dmenu -p "Audio Output" || true
     )"
     [[ -n "$selected" ]] || exit 0
@@ -335,8 +512,8 @@ switch_audio_source() {
     default_source="$(pactl get-default-source 2>/dev/null || true)"
     selected="$(
         pactl -f json list sources 2>/dev/null |
-            jq -r --arg def "$default_source" \
-                '.[] | select((.monitor_source // "") == "" and (.name | endswith(".monitor") | not)) | (if .name == $def then "* " else "  " end) + (.description // .name) + "\t" + .name' |
+            jq -r --arg def "$default_source" --arg chk "$ICO_CHECK" --arg mic "$ICO_MIC" \
+                '.[] | select((.monitor_source // "") == "" and (.name | endswith(".monitor") | not)) | (if .name == $def then $chk else $mic end) + "  " + (.description // .name) + "\t" + .name' |
             noctalia dmenu -p "Audio Input" || true
     )"
     [[ -n "$selected" ]] || exit 0
@@ -348,7 +525,7 @@ reload_and_sync() {
     [[ -x "$config_home/noctalia/hooks/power-profile.sh" ]] && "$config_home/noctalia/hooks/power-profile.sh" >/dev/null 2>&1 || true
     [[ -x "$config_home/noctalia/hooks/sync-glass-colors.sh" ]] && "$config_home/noctalia/hooks/sync-glass-colors.sh" >/dev/null 2>&1 || true
     hyprctl reload >/dev/null 2>&1 || true
-    "$config_home/noctalia/hooks/sync-status.sh" --force >/dev/null 2>&1 || true
+    [[ -x "$config_home/noctalia/hooks/sync-status.sh" ]] && "$config_home/noctalia/hooks/sync-status.sh" --force >/dev/null 2>&1 || true
     osd refresh "Desktop Synced"
 }
 
@@ -358,11 +535,12 @@ format_keybinds() {
     cache_sum="$cache_home/tonal-keybinds.sha256"
 
     raw_json="$(hyprctl binds -j 2>/dev/null || echo "[]")"
-    hash="$(printf '%s' "$raw_json" | sha256sum | cut -d' ' -f1)"
+    hash="$(printf '%s' "$raw_json" | sha256sum)"
+    hash="${hash%% *}"
     [[ -r "$cache_sum" ]] && cached_hash="$(<"$cache_sum")"
 
     if [[ -n "$hash" && "$hash" == "$cached_hash" && -s "$cache_txt" ]]; then
-        cat "$cache_txt"
+        printf '%s\n' "$(<"$cache_txt")"
         return 0
     fi
 
@@ -388,6 +566,7 @@ KEYCODE_NAMES = {
 
 KEY_NAMES = {
     "Return": "Enter",
+    "Escape": "Esc",
     "period": ".",
     "slash": "/",
     "Minus": "-",
@@ -412,6 +591,7 @@ KEY_NAMES = {
 
 CATEGORIES = [
     "Window",
+    "Resize",
     "Workspace",
     "PiP",
     "Launch",
@@ -460,11 +640,15 @@ def collapse_digits(digits: set[str]) -> str:
     return ",".join(ordered)
 
 
-def category_rank(desc: str) -> int:
-    m = re.match(r"^\[([^\]]+)\]", desc)
+def split_category(desc: str) -> tuple[str, str]:
+    m = re.match(r"^\[([^\]]+)\]\s*(.*)$", desc)
     if not m:
-        return len(CATEGORIES)
-    return CAT_RANK.get(m.group(1), len(CATEGORIES))
+        return ("Other", desc)
+    return (m.group(1), m.group(2))
+
+
+def category_rank(cat: str) -> int:
+    return CAT_RANK.get(cat, len(CATEGORIES))
 
 
 with open(sys.argv[1], "r", encoding="utf-8") as fh:
@@ -487,6 +671,7 @@ for idx, b in enumerate(binds):
     raw_key = b.get("key") or ""
     keycode = b.get("keycode") or 0
     desc = describe_bind(b)
+    cat, label = split_category(desc)
 
     if keycode == 0 and len(raw_key) == 1 and raw_key.isdigit():
         group_key = (submap, modmask, desc)
@@ -506,7 +691,7 @@ for idx, b in enumerate(binds):
     if submap:
         combo = f"({submap}) {combo}"
 
-    entries.append((category_rank(desc), idx, f"{desc} — {combo}"))
+    entries.append((category_rank(cat), idx, f"[{cat}] {label}  ·  {combo}"))
 
 entries.sort(key=lambda item: (item[0], item[1]))
 print("\n".join(line for _, _, line in entries))
@@ -514,7 +699,7 @@ PY
 
     mv -f "${cache_txt}.tmp" "$cache_txt"
     printf '%s\n' "$hash" > "${cache_sum}.tmp" && mv -f "${cache_sum}.tmp" "$cache_sum"
-    cat "$cache_txt"
+    printf '%s\n' "$(<"$cache_txt")"
 }
 
 show_keybinds() {
@@ -546,67 +731,89 @@ trap 'rm -rf "$tmp_dir"' EXIT
 cached_status_file="$runtime_dir/tonal-status-payload"
 power_profile=""
 edp_hz=""
+gamemode_status=""
+dnd_status=""
+caffeine_status=""
+eco_status=""
+
 if [[ -r "$cached_status_file" ]]; then
     IFS=',' read -r -a cached_pairs < "$cached_status_file" || true
-    for pair in "${cached_pairs[@]:-}"; do
-        case "$pair" in
-            power=*) power_profile="${pair#power=}" ;;
-            lowhz=1) edp_hz="48Hz" ;;
-            lowhz=0) edp_hz="60Hz" ;;
-        esac
-    done
+    if (( ${#cached_pairs[@]} )); then
+        for pair in "${cached_pairs[@]}"; do
+            case "$pair" in
+                power=*)    power_profile="${pair#power=}" ;;
+                lowhz=1)    edp_hz="48Hz" ;;
+                lowhz=0)    edp_hz="60Hz" ;;
+                gaming=1)   gamemode_status="on" ;;
+                gaming=0)   gamemode_status="off" ;;
+                dnd=1)      dnd_status="on" ;;
+                dnd=0)      dnd_status="off" ;;
+                caffeine=1) caffeine_status="on" ;;
+                caffeine=0) caffeine_status="off" ;;
+                eco=1)      eco_status="on" ;;
+                eco=0)      eco_status="off" ;;
+            esac
+        done
+    fi
 fi
 
-if [[ -z "$power_profile" ]]; then
-    (powerprofilesctl get 2>/dev/null || echo unknown) > "$tmp_dir/power" &
-fi
-if [[ -z "$edp_hz" ]]; then
-    edp_refresh_label > "$tmp_dir/edp_hz" &
-fi
-(noctalia msg notification-dnd-status 2>/dev/null | tr -d '[:space:]' || echo off) > "$tmp_dir/dnd" &
-(noctalia msg theme-mode-get 2>/dev/null | tr -d '[:space:]' || echo dark) > "$tmp_dir/theme" &
-(noctalia msg wifi-status 2>/dev/null | tr -d '[:space:]' || echo unknown) > "$tmp_dir/wifi" &
-(noctalia msg bluetooth-status 2>/dev/null | tr -d '[:space:]' || echo unknown) > "$tmp_dir/bt" &
-(noctalia msg config-get nightlight.force 2>/dev/null | tr -d '[:space:]' || echo false) > "$tmp_dir/nightlight" &
+# Only fall back to live probes for fields missing from the cached payload.
+[[ -z "$power_profile" ]] && (powerprofilesctl get 2>/dev/null || echo unknown) > "$tmp_dir/power" &
+[[ -z "$edp_hz" ]] && edp_refresh_label > "$tmp_dir/edp_hz" &
+[[ -z "$dnd_status" ]] && (noctalia msg notification-dnd-status 2>/dev/null || echo off) > "$tmp_dir/dnd" &
+
+# Uncached live fields probed in parallel.
+(noctalia msg theme-mode-get 2>/dev/null || echo dark) > "$tmp_dir/theme" &
+(noctalia msg wifi-status 2>/dev/null || echo unknown) > "$tmp_dir/wifi" &
+(noctalia msg bluetooth-status 2>/dev/null || echo unknown) > "$tmp_dir/bt" &
+(noctalia msg config-get nightlight.force 2>/dev/null || echo false) > "$tmp_dir/nightlight" &
 (noctalia msg color-scheme-get 2>/dev/null || echo "wallpaper m3-tonal-spot") > "$tmp_dir/scheme" &
 (noctalia msg status 2>/dev/null || echo '{"barVisible":true}') > "$tmp_dir/status" &
 wait
 
 [[ -z "$power_profile" && -r "$tmp_dir/power" ]] && power_profile="$(<"$tmp_dir/power")"
 [[ -z "$edp_hz" && -r "$tmp_dir/edp_hz" ]] && edp_hz="$(<"$tmp_dir/edp_hz")"
+if [[ -z "$dnd_status" && -r "$tmp_dir/dnd" ]]; then
+    dnd_status="$(<"$tmp_dir/dnd")"
+    dnd_status="${dnd_status//[[:space:]]/}"
+fi
+
 bat_info="$(battery_summary)"
-dnd_status="$(<"$tmp_dir/dnd")"
-theme_mode="$(<"$tmp_dir/theme")"
-wifi_status="$(<"$tmp_dir/wifi")"
-bt_status="$(<"$tmp_dir/bt")"
-nightlight_raw="$(<"$tmp_dir/nightlight")"
+theme_mode="$(<"$tmp_dir/theme")"; theme_mode="${theme_mode//[[:space:]]/}"
+wifi_status="$(<"$tmp_dir/wifi")"; wifi_status="${wifi_status//[[:space:]]/}"
+bt_status="$(<"$tmp_dir/bt")"; bt_status="${bt_status//[[:space:]]/}"
+nightlight_raw="$(<"$tmp_dir/nightlight")"; nightlight_raw="${nightlight_raw//[[:space:]]/}"
 scheme_raw="$(<"$tmp_dir/scheme")"
 status_raw="$(<"$tmp_dir/status")"
 
 bar_visible="true"
 focus_status="off"
+focus_icon="$ICO_EYE"
 if [[ "$status_raw" == *'"barVisible": false'* || "$status_raw" == *'"barVisible":false'* ]]; then
     bar_visible="false"
     focus_status="on"
+    focus_icon="$ICO_EYE_OFF"
 fi
 
 nightlight_status="off"
 [[ "$nightlight_raw" == "true" ]] && nightlight_status="on"
 
-caffeine_status="off"
-[[ -f "$caffeine_file" ]] && caffeine_status="on"
+if [[ -z "$caffeine_status" ]]; then
+    [[ -f "$caffeine_file" ]] && caffeine_status="on" || caffeine_status="off"
+fi
+if [[ -z "$gamemode_status" ]]; then
+    [[ -f "$gamemode_file" ]] && gamemode_status="on" || gamemode_status="off"
+fi
+if [[ -z "$eco_status" ]]; then
+    [[ -f "$eco_file" ]] && eco_status="on" || eco_status="off"
+fi
 
 scheme_name="${scheme_raw#* }"
 [[ -n "$scheme_name" ]] || scheme_name="m3-tonal-spot"
 
-if [[ -f "$runtime_dir/tonal-gamemode-active" ]]; then
-    gamemode_status="on"
-else
-    gamemode_status="off"
-fi
-if [[ -f "$runtime_dir/tonal-glass-disabled" ]]; then
+if [[ -f "$glass_disabled_file" ]]; then
     glass_status="off"
-elif [[ -f "$runtime_dir/tonal-gamemode-active" ]]; then
+elif [[ "$gamemode_status" == "on" || "$eco_status" == "on" ]]; then
     glass_status="paused"
 else
     glass_status="on"
@@ -614,52 +821,60 @@ fi
 
 choice="$(
     printf '%s\n' \
-        "[Power] Power Profile [$power_profile · $bat_info] — Cycle" \
-        "[Display] Refresh Rate eDP-1 [$edp_hz] — Toggle 60/48Hz" \
-        "[Display] Monitor Layout — Switch Display Mode" \
-        "[Display] Night Light [$nightlight_status] — Toggle" \
-        "[Display] Night Light Warmth — 3500K / 4000K / 4800K / Reset" \
-        "[Mode] Focus Mode [$focus_status] — Toggle Top Bar" \
-        "[Mode] Gaming Mode [$gamemode_status] — Toggle" \
-        "[Mode] Liquid Glass [$glass_status] — Toggle" \
-        "[Mode] Do Not Disturb [$dnd_status] — Toggle" \
-        "[Mode] Caffeine [$caffeine_status] — Toggle" \
-        "[Theme] Theme Mode [$theme_mode] — Toggle Dark/Light" \
-        "[Theme] Color Scheme [$scheme_name] — Switch Palette" \
-        "[Theme] Wallpaper — Next / Random / Picker" \
-        "[Network] Wi-Fi [$wifi_status] — Toggle" \
-        "[Network] Bluetooth [$bt_status] — Toggle" \
-        "[Network] Bluetooth Devices — Connect / Disconnect" \
-        "[Audio] Audio Output — Switch Sink" \
-        "[Audio] Audio Input (Mic) — Switch Source" \
-        "[System] Clear Clipboard — Wipe History" \
-        "[System] Reload & Sync Desktop — Re-apply Hooks & Hyprland" \
-        "[System] Keybind Cheatsheet — Browse Shortcuts" |
+        "${ICO_POWER}  [Power] Power Profile [$power_profile · $bat_info] — Cycle" \
+        "${ICO_HZ}  [Display] Refresh Rate eDP-1 [$edp_hz] — Toggle 60/48Hz" \
+        "${ICO_MONITOR}  [Display] Monitor Layout — Switch Display Mode" \
+        "${ICO_MOON}  [Display] Night Light [$nightlight_status] — Toggle" \
+        "${ICO_TEMP}  [Display] Night Light Warmth — 3500K / 4000K / 4800K / Reset" \
+        "${ICO_ECO}  [Mode] Eco Mode [$eco_status] — Toggle (48Hz + Low GPU)" \
+        "${focus_icon}  [Mode] Focus Mode [$focus_status] — Toggle Top Bar" \
+        "${ICO_GAME}  [Mode] Gaming Mode [$gamemode_status] — Toggle" \
+        "${ICO_GLASS}  [Mode] Liquid Glass [$glass_status] — Toggle" \
+        "${ICO_DND}  [Mode] Do Not Disturb [$dnd_status] — Toggle" \
+        "${ICO_CAFFEINE}  [Mode] Caffeine [$caffeine_status] — Toggle" \
+        "${ICO_TIMER}  [Focus] Focus Timer — 25m / 5m / 15m / Pause / Reset" \
+        "${ICO_OCR}  [Capture] Screen OCR — Extract Text to Clipboard" \
+        "${ICO_THEME}  [Theme] Theme Mode [$theme_mode] — Toggle Dark/Light" \
+        "${ICO_PALETTE}  [Theme] Color Scheme [$scheme_name] — Switch Palette" \
+        "${ICO_WALL}  [Theme] Wallpaper — Next / Random / Picker" \
+        "${ICO_WIFI}  [Network] Wi-Fi [$wifi_status] — Toggle" \
+        "${ICO_BT}  [Network] Bluetooth [$bt_status] — Toggle" \
+        "${ICO_BT_DEV}  [Network] Bluetooth Devices — Connect / Disconnect" \
+        "${ICO_MIXER}  [Audio] App Volume Mixer — Mute / Adjust App Streams" \
+        "${ICO_VOL_UP}  [Audio] Audio Output — Switch Sink" \
+        "${ICO_MIC}  [Audio] Audio Input (Mic) — Switch Source" \
+        "${ICO_TRASH}  [System] Clear Clipboard — Wipe History" \
+        "${ICO_SYNC}  [System] Reload & Sync Desktop — Re-apply Hooks & Hyprland" \
+        "${ICO_KEYS}  [System] Keybind Cheatsheet — Browse Shortcuts" |
         noctalia dmenu -p "Quick Hub" || true
 )"
 
 [[ -n "$choice" ]] || exit 0
 
 case "$choice" in
-    "[Power] Power Profile "*)       noctalia msg power-cycle && sync_status ;;
-    "[Display] Refresh Rate "*)      toggle_refresh_rate ;;
-    "[Display] Monitor Layout "*)    switch_monitor_layout ;;
-    "[Display] Night Light ["*)      noctalia msg nightlight-force-toggle ;;
-    "[Display] Night Light Warmth"*) switch_nightlight_warmth ;;
-    "[Mode] Focus Mode "*)           toggle_focus_bar "$bar_visible" ;;
-    "[Mode] Gaming Mode "*)          hyprctl eval 'require("config.gamemode").toggle()' >/dev/null ;;
-    "[Mode] Liquid Glass "*)         hyprctl eval 'require("config.glass").toggle()' >/dev/null ;;
-    "[Mode] Do Not Disturb "*)       toggle_dnd ;;
-    "[Mode] Caffeine "*)             toggle_caffeine ;;
-    "[Theme] Theme Mode "*)          noctalia msg theme-mode-toggle ;;
-    "[Theme] Color Scheme "*)        switch_color_scheme ;;
-    "[Theme] Wallpaper "*)           switch_wallpaper ;;
-    "[Network] Wi-Fi "*)             noctalia msg wifi-toggle ;;
-    "[Network] Bluetooth ["*)        noctalia msg bluetooth-toggle ;;
-    "[Network] Bluetooth Devices "*) switch_bluetooth_device ;;
-    "[Audio] Audio Output "*)        switch_audio_sink ;;
-    "[Audio] Audio Input "*)         switch_audio_source ;;
-    "[System] Clear Clipboard "*)    clear_clipboard ;;
-    "[System] Reload & Sync "*)      reload_and_sync ;;
-    "[System] Keybind Cheatsheet "*) show_keybinds ;;
+    *"[Power]"*"Power Profile "*)       noctalia msg power-cycle && sync_status ;;
+    *"[Display]"*"Refresh Rate "*)      toggle_refresh_rate ;;
+    *"[Display]"*"Monitor Layout "*)    switch_monitor_layout ;;
+    *"[Display]"*"Night Light ["*)      noctalia msg nightlight-force-toggle ;;
+    *"[Display]"*"Night Light Warmth"*) switch_nightlight_warmth ;;
+    *"[Mode]"*"Eco Mode "*)             hyprctl eval 'require("config.ecomode").toggle()' >/dev/null ;;
+    *"[Mode]"*"Focus Mode "*)           toggle_focus_bar "$bar_visible" ;;
+    *"[Mode]"*"Gaming Mode "*)          hyprctl eval 'require("config.gamemode").toggle()' >/dev/null ;;
+    *"[Mode]"*"Liquid Glass "*)         hyprctl eval 'require("config.glass").toggle()' >/dev/null ;;
+    *"[Mode]"*"Do Not Disturb "*)       toggle_dnd ;;
+    *"[Mode]"*"Caffeine "*)             toggle_caffeine ;;
+    *"[Focus]"*"Focus Timer "*)         focus_timer_menu ;;
+    *"[Capture]"*"Screen OCR "*)        run_screen_ocr ;;
+    *"[Theme]"*"Theme Mode "*)          noctalia msg theme-mode-toggle ;;
+    *"[Theme]"*"Color Scheme "*)        switch_color_scheme ;;
+    *"[Theme]"*"Wallpaper "*)           switch_wallpaper ;;
+    *"[Network]"*"Wi-Fi "*)             noctalia msg wifi-toggle ;;
+    *"[Network]"*"Bluetooth ["*)        noctalia msg bluetooth-toggle ;;
+    *"[Network]"*"Bluetooth Devices "*) switch_bluetooth_device ;;
+    *"[Audio]"*"App Volume Mixer "*)    app_volume_mixer ;;
+    *"[Audio]"*"Audio Output "*)        switch_audio_sink ;;
+    *"[Audio]"*"Audio Input "*)         switch_audio_source ;;
+    *"[System]"*"Clear Clipboard "*)    clear_clipboard ;;
+    *"[System]"*"Reload & Sync "*)      reload_and_sync ;;
+    *"[System]"*"Keybind Cheatsheet "*) show_keybinds ;;
 esac

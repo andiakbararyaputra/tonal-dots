@@ -3,10 +3,35 @@
 set -euo pipefail
 
 force=0
-[[ "${1:-}" == "--force" ]] && force=1
+sync_eco=0
+for arg in "$@"; do
+    case "$arg" in
+        --force) force=1 ;;
+        --sync-eco) sync_eco=1 ;;
+    esac
+done
 
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
 cache_file="$runtime_dir/tonal-status-payload"
+
+power="balanced"
+if command -v powerprofilesctl >/dev/null 2>&1; then
+    power="$(powerprofilesctl get 2>/dev/null || true)"
+    power="${power//[[:space:]]/}"
+    [[ -n "$power" ]] || power="balanced"
+fi
+
+# Sync Hyprland Eco Mode before reading eco/lowhz state when triggered by power_profile_changed.
+# ecomode.enter/leave call sync-status.sh without --sync-eco, preventing recursion.
+if (( sync_eco == 1 )); then
+    case "$power" in
+        power-saver|balanced|performance)
+            if command -v hyprctl >/dev/null 2>&1; then
+                hyprctl eval 'local m = package.loaded["config.ecomode"]; if m and m.sync_from_power then m.sync_from_power("'"$power"'") end' >/dev/null 2>&1 || true
+            fi
+            ;;
+    esac
+fi
 
 gaming=0
 [[ -f "$runtime_dir/tonal-gamemode-active" ]] && gaming=1
@@ -14,16 +39,13 @@ gaming=0
 caffeine=0
 [[ -f "$runtime_dir/tonal-caffeine-active" ]] && caffeine=1
 
-power="balanced"
-if command -v powerprofilesctl >/dev/null 2>&1; then
-    power="$(powerprofilesctl get 2>/dev/null || echo balanced)"
-    [[ -n "$power" ]] || power="balanced"
-fi
+eco=0
+[[ -f "$runtime_dir/tonal-eco-active" ]] && eco=1
 
 dnd=0
 if command -v noctalia >/dev/null 2>&1; then
-    dnd_raw="$(noctalia msg notification-dnd-status 2>/dev/null | tr -d '[:space:]' || true)"
-    [[ "$dnd_raw" == "on" ]] && dnd=1
+    dnd_raw="$(noctalia msg notification-dnd-status 2>/dev/null || true)"
+    [[ "${dnd_raw//[[:space:]]/}" == "on" ]] && dnd=1
 fi
 
 lowhz=0
@@ -32,9 +54,11 @@ if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
     [[ "$lowhz" == "1" ]] || lowhz=0
 fi
 
-payload="gaming=${gaming},dnd=${dnd},caffeine=${caffeine},lowhz=${lowhz},power=${power}"
+payload="gaming=${gaming},dnd=${dnd},caffeine=${caffeine},lowhz=${lowhz},eco=${eco},power=${power}"
 
-if (( force == 0 )) && [[ -r "$cache_file" ]] && [[ "$(<"$cache_file")" == "$payload" ]]; then
+cached=""
+[[ -r "$cache_file" ]] && { IFS= read -r cached < "$cache_file" || true; }
+if (( force == 0 )) && [[ "$cached" == "$payload" ]]; then
     exit 0
 fi
 

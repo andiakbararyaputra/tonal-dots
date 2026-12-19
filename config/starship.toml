@@ -2,6 +2,8 @@
 
 # Minimal Tonal Glass — clean 2-line adaptive ANSI prompt (synced with Noctalia)
 add_newline = true
+scan_timeout = 25
+command_timeout = 300
 continuation_prompt = "[∙](bright-black) "
 
 format = """
@@ -73,6 +75,7 @@ truncation_length = 24
 truncation_symbol = "…"
 
 [git_status]
+ignore_submodules = true
 style = "yellow"
 format = "([$all_status$ahead_behind]($style) )"
 conflicted = "="
@@ -103,7 +106,8 @@ disabled = false
 format = " [×$status](red)"
 
 [sudo]
-disabled = false
+# Disabled: avoids spawning `sudo` (~50ms) on every prompt
+disabled = true
 symbol = "󰌋 "
 style = "bold magenta"
 format = "[$symbol]($style)"

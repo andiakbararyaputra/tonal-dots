@@ -10,14 +10,14 @@ tint_intensity = 0.25
 warning_threshold = 0
 
 [bar.default]
-background_opacity = 0.36
+background_opacity = 0.38
 border = "outline_variant"
-border_width = 1.5
+border_width = 1.0
 capsule = true
 capsule_border = "outline_variant"
 capsule_border_width = 1.0
 capsule_fill = "surface_container"
-capsule_opacity = 0.48
+capsule_opacity = 0.54
 center = [ "workspaces" ]
 compositor_blur = true
 concave_edge_corners = false
@@ -39,8 +39,8 @@ thickness = 35
     fill = "surface_container"
     id = "g2"
     members = [ "notifications", "output_volume", "network", "battery" ]
-    opacity = 0.48
-    padding = 8.0
+    opacity = 0.54
+    padding = 9.0
     widget_spacing = 10
 
 [shell]
@@ -317,25 +317,25 @@ battery_discharging = [ "~/.config/noctalia/hooks/power-profile.sh" ]
 battery_percentage_changed = [ "~/.config/noctalia/hooks/battery-threshold.sh" ]
 battery_plugged = [ "~/.config/noctalia/hooks/power-profile.sh" ]
 colors_changed = [ "~/.config/noctalia/hooks/sync-visualizer-colors.sh", "~/.config/noctalia/hooks/sync-glass-colors.sh" ]
-power_profile_changed = [ "~/.config/noctalia/hooks/sync-status.sh" ]
+power_profile_changed = [ "~/.config/noctalia/hooks/sync-status.sh --sync-eco" ]
 session_locked = [ "~/.config/noctalia/hooks/session-locked.sh" ]
 session_unlocked = [ "~/.config/noctalia/hooks/session-unlocked.sh" ]
 started = [ "~/.config/noctalia/hooks/sync-status.sh" ]
 theme_mode_changed = [ "~/.config/noctalia/hooks/sync-glass-colors.sh" ]
 
 [notification]
-background_opacity = 0.56
+background_opacity = 0.62
 border = true
 border_color = "outline_variant"
-border_width = 1.5
+border_width = 1.0
 follow_focused_output = true
 max_visible = 4
 
 [osd]
-background_opacity = 0.56
+background_opacity = 0.62
 border = true
 border_color = "outline_variant"
-border_width = 1.5
+border_width = 1.0
 follow_focused_output = true
 
 [desktop_widgets]

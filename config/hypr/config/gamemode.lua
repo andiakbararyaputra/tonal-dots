@@ -69,6 +69,12 @@ function M.enter(manual, notify)
     active = true
     manual_mode = (manual == true)
     write_state()
+    -- Leave Eco Mode after writing tonal-gamemode-active so gaming gets full refresh/perf
+    -- and Eco Mode does not race desktop-widgets-show.
+    local ok_eco, eco = pcall(require, "config.ecomode")
+    if ok_eco and type(eco) == "table" and type(eco.is_active) == "function" and eco.is_active() then
+        eco.leave(false)
+    end
     local ok, glass = pcall(require, "config.glass")
     if ok then
         glass.set_gaming_bypass(true)
