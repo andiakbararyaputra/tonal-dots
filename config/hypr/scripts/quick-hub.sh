@@ -541,6 +541,8 @@ switch_look_preset() {
     hyprctl eval "require(\"config.glass\").set_preset(\"${target}\", true)" >/dev/null 2>&1 || true
 }
 
+readonly DEFAULT_DOCK_PINNED=("kitty" "org.kde.dolphin" "firefox" "code-oss" "antigravity")
+
 toggle_dock() {
     local was_enabled="${1:-}"
     if [[ -z "$was_enabled" ]]; then
@@ -553,6 +555,254 @@ toggle_dock() {
     else
         osd eye "Dock: On"
     fi
+}
+
+dock_pinned_list() {
+    local raw
+    raw="$(noctalia msg config-get dock.pinned 2>/dev/null || echo "[]")"
+    python3 - "$raw" <<'PY'
+import sys, tomllib
+
+raw = sys.argv[1].strip()
+if not raw:
+    sys.exit(0)
+try:
+    vals = tomllib.loads(f"v = {raw}").get("v", [])
+except Exception:
+    sys.exit(0)
+if isinstance(vals, list):
+    for item in vals:
+        s = str(item).strip()
+        if s:
+            print(s)
+PY
+}
+
+dock_set_pinned() {
+    local toml_arr err=""
+    toml_arr="$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "$@")"
+    if ! err="$(noctalia msg config-set dock.pinned "$toml_arr" 2>&1)"; then
+        noctalia msg notification-show "Dock" "Failed to update pinned apps: ${err:-config-set error}" >/dev/null 2>&1 || true
+        return 1
+    fi
+    noctalia msg dock-reload >/dev/null 2>&1 || true
+    return 0
+}
+
+dock_desktop_apps() {
+    local mode="$1"
+    shift
+    python3 - "$mode" "$@" <<'PY'
+import os, sys
+
+mode = sys.argv[1]
+pinned = sys.argv[2:]
+pinned_set = set(pinned)
+
+data_home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+home = os.path.expanduser("~")
+dirs = [
+    os.path.join(data_home, "applications"),
+    os.path.join(home, ".local/share/flatpak/exports/share/applications"),
+    "/usr/local/share/applications",
+    "/usr/share/applications",
+    "/var/lib/flatpak/exports/share/applications",
+]
+
+apps: dict[str, str] = {}
+seen_ids: set[str] = set()
+
+for d in dirs:
+    if not os.path.isdir(d):
+        continue
+    try:
+        entries = sorted(os.listdir(d))
+    except OSError:
+        continue
+    for fname in entries:
+        if not fname.endswith(".desktop"):
+            continue
+        app_id = fname[:-8]
+        if not app_id or app_id in seen_ids:
+            continue
+        path = os.path.join(d, fname)
+        if not os.path.isfile(path):
+            continue
+        seen_ids.add(app_id)
+        in_main = False
+        app_type = ""
+        name = ""
+        no_display = False
+        hidden = False
+        try:
+            with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+                for line in fh:
+                    s = line.strip()
+                    if not s or s.startswith("#"):
+                        continue
+                    if s.startswith("[") and s.endswith("]"):
+                        if in_main:
+                            break
+                        in_main = (s == "[Desktop Entry]")
+                        continue
+                    if not in_main or "=" not in s:
+                        continue
+                    k, v = s.split("=", 1)
+                    k = k.strip()
+                    v = v.strip()
+                    if k == "Type":
+                        app_type = v
+                    elif k == "Name":
+                        name = v
+                    elif k == "NoDisplay":
+                        no_display = (v.lower() == "true")
+                    elif k == "Hidden":
+                        hidden = (v.lower() == "true")
+        except OSError:
+            continue
+        if app_type != "Application" or no_display or hidden or not name:
+            continue
+        apps[app_id] = name
+
+if mode == "resolve":
+    for app_id in pinned:
+        print(f"{apps.get(app_id, app_id)}\t{app_id}")
+elif mode == "available":
+    avail = [(name, app_id) for app_id, name in apps.items() if app_id not in pinned_set]
+    avail.sort(key=lambda pair: (pair[0].lower(), pair[1].lower()))
+    for name, app_id in avail:
+        print(f"{name}\t{app_id}")
+PY
+}
+
+manage_dock() {
+    while true; do
+        local dock_raw dock_enabled="false" dock_state="off"
+        dock_raw="$(noctalia msg config-get dock.enabled 2>/dev/null || echo false)"
+        dock_raw="${dock_raw//[[:space:]]/}"
+        if [[ "$dock_raw" == "true" ]]; then
+            dock_enabled="true"
+            dock_state="on"
+        fi
+
+        local -a pinned_ids=() pinned_names=()
+        local line app_id app_name
+        while IFS= read -r line; do
+            [[ -n "$line" ]] && pinned_ids+=("$line")
+        done < <(dock_pinned_list)
+
+        if (( ${#pinned_ids[@]} )); then
+            while IFS=$'\t' read -r app_name app_id; do
+                [[ -n "$app_id" ]] && pinned_names+=("${app_name:-$app_id}")
+            done < <(dock_desktop_apps resolve "${pinned_ids[@]}")
+        fi
+
+        local menu="" i pos choice
+        menu+="${ICO_MIRROR}  Toggle Dock [${dock_state}]"$'\n'
+        menu+="${ICO_PLUS}  Pin App... — Add installed app to dock"$'\n'
+        for i in "${!pinned_ids[@]}"; do
+            pos=$((i + 1))
+            menu+="  ${pos}. ${pinned_names[$i]:-${pinned_ids[$i]}}  ·  ${pinned_ids[$i]}"$'\t'"${pinned_ids[$i]}"$'\n'
+        done
+        menu+="${ICO_RESET}  Reset Pinned Apps to Defaults"$'\n'
+
+        choice="$(printf '%s' "$menu" | noctalia dmenu -p "Dock (${#pinned_ids[@]} pinned)" || true)"
+        [[ -n "$choice" ]] || return 0
+
+        case "$choice" in
+            *"Toggle Dock ["*)
+                toggle_dock "$dock_enabled"
+                ;;
+            *"Pin App..."*)
+                local avail_menu="" pin_choice sel_id sel_name
+                while IFS=$'\t' read -r app_name app_id; do
+                    [[ -n "$app_id" ]] || continue
+                    avail_menu+="${ICO_PLUS}  ${app_name}  ·  ${app_id}"$'\t'"${app_id}"$'\n'
+                done < <(dock_desktop_apps available ${pinned_ids[@]+"${pinned_ids[@]}"})
+
+                if [[ -z "$avail_menu" ]]; then
+                    noctalia msg notification-show "Dock" "No additional apps available to pin" >/dev/null 2>&1 || true
+                    continue
+                fi
+
+                pin_choice="$(printf '%s' "$avail_menu" | noctalia dmenu -p "Pin App to Dock" || true)"
+                [[ -n "$pin_choice" ]] || continue
+                [[ "$pin_choice" == *$'\t'* ]] || continue
+
+                sel_id="${pin_choice##*$'\t'}"
+                sel_name="${pin_choice%$'\t'*}"
+                sel_name="${sel_name#"${ICO_PLUS}  "}"
+                sel_name="${sel_name%  ·  *}"
+                if [[ -n "$sel_id" ]]; then
+                    pinned_ids+=("$sel_id")
+                    if dock_set_pinned "${pinned_ids[@]}"; then
+                        osd check "Pinned: ${sel_name:-$sel_id}"
+                    fi
+                fi
+                ;;
+            *"Reset Pinned Apps to Defaults"*)
+                if dock_set_pinned "${DEFAULT_DOCK_PINNED[@]}"; then
+                    osd check "Dock: Defaults Restored"
+                fi
+                ;;
+            *$'\t'*)
+                local sel_id="${choice##*$'\t'}" idx=-1 count=${#pinned_ids[@]}
+                for i in "${!pinned_ids[@]}"; do
+                    if [[ "${pinned_ids[$i]}" == "$sel_id" ]]; then
+                        idx=$i
+                        break
+                    fi
+                done
+                (( idx >= 0 )) || continue
+
+                local item_name="${pinned_names[$idx]:-$sel_id}" act_menu="" action tmp_swap
+                if (( idx > 0 )); then
+                    act_menu+="${ICO_PREV}  Move Left"$'\n'
+                fi
+                if (( idx < count - 1 )); then
+                    act_menu+="${ICO_NEXT}  Move Right"$'\n'
+                fi
+                act_menu+="${ICO_MINUS}  Unpin ${item_name}"$'\n'
+
+                action="$(printf '%s' "$act_menu" | noctalia dmenu -p "$item_name" || true)"
+                [[ -n "$action" ]] || continue
+
+                case "$action" in
+                    *"Move Left"*)
+                        if (( idx > 0 )); then
+                            tmp_swap="${pinned_ids[$((idx - 1))]}"
+                            pinned_ids[$((idx - 1))]="${pinned_ids[$idx]}"
+                            pinned_ids[$idx]="$tmp_swap"
+                            if dock_set_pinned "${pinned_ids[@]}"; then
+                                osd check "Moved: ${item_name}"
+                            fi
+                        fi
+                        ;;
+                    *"Move Right"*)
+                        if (( idx < count - 1 )); then
+                            tmp_swap="${pinned_ids[$((idx + 1))]}"
+                            pinned_ids[$((idx + 1))]="${pinned_ids[$idx]}"
+                            pinned_ids[$idx]="$tmp_swap"
+                            if dock_set_pinned "${pinned_ids[@]}"; then
+                                osd check "Moved: ${item_name}"
+                            fi
+                        fi
+                        ;;
+                    *"Unpin "*)
+                        local -a new_ids=()
+                        for i in "${!pinned_ids[@]}"; do
+                            if (( i != idx )); then
+                                new_ids+=("${pinned_ids[$i]}")
+                            fi
+                        done
+                        if dock_set_pinned ${new_ids[@]+"${new_ids[@]}"}; then
+                            osd check "Unpinned: ${item_name}"
+                        fi
+                        ;;
+                esac
+                ;;
+        esac
+    done
 }
 
 clear_clipboard() {
@@ -800,6 +1050,10 @@ case "${1:-}" in
         toggle_dock
         exit 0
         ;;
+    --dock-pins)
+        manage_dock
+        exit 0
+        ;;
 esac
 
 tmp_dir="$(mktemp -d "${runtime_dir}/quick-hub.XXXXXX")"
@@ -916,7 +1170,7 @@ choice="$(
         "${ICO_TEMP}  [Display] Night Light Warmth — 3500K / 4000K / 4800K / Reset" \
         "${ICO_ECO}  [Mode] Eco Mode [$eco_status] — Toggle (48Hz + Low GPU)" \
         "${focus_icon}  [Mode] Focus Mode [$focus_status] — Toggle Top Bar" \
-        "${ICO_MIRROR}  [Mode] Dock [$dock_status] — Toggle Floating Dock" \
+        "${ICO_MIRROR}  [Mode] Dock [$dock_status] — Toggle / Pin & Reorder Apps" \
         "${ICO_GAME}  [Mode] Gaming Mode [$gamemode_status] — Toggle" \
         "${ICO_GLASS}  [Mode] Liquid Glass [$glass_status] — Toggle" \
         "${ICO_DND}  [Mode] Do Not Disturb [$dnd_status] — Toggle" \
@@ -949,7 +1203,7 @@ case "$choice" in
     *"[Display]"*"Night Light Warmth"*) switch_nightlight_warmth ;;
     *"[Mode]"*"Eco Mode "*)             hyprctl eval 'require("config.ecomode").toggle()' >/dev/null ;;
     *"[Mode]"*"Focus Mode "*)           toggle_focus_bar "$bar_visible" ;;
-    *"[Mode]"*"Dock ["*)                toggle_dock "$dock_enabled" ;;
+    *"[Mode]"*"Dock ["*)                manage_dock ;;
     *"[Mode]"*"Gaming Mode "*)          hyprctl eval 'require("config.gamemode").toggle()' >/dev/null ;;
     *"[Mode]"*"Liquid Glass "*)         hyprctl eval 'require("config.glass").toggle()' >/dev/null ;;
     *"[Mode]"*"Do Not Disturb "*)       toggle_dnd ;;
