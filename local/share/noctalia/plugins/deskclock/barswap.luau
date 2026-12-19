@@ -5,6 +5,37 @@
 local covered = {} -- output name -> bool
 local locked = false
 local mediaText = ""
+local mediaInfoSig = ""
+
+local function decodeMediaInfo(raw)
+  if type(raw) ~= "string" then
+    return nil, ""
+  end
+  local trimmed = noctalia.string.trim(raw)
+  if trimmed == "" then
+    return nil, ""
+  end
+  local ok, decoded = pcall(noctalia.json.decode, trimmed)
+  if not ok or type(decoded) ~= "table" then
+    return nil, ""
+  end
+  local title = type(decoded.title) == "string" and noctalia.string.trim(decoded.title) or ""
+  if title == "" then
+    return nil, ""
+  end
+  local artist = type(decoded.artist) == "string" and noctalia.string.trim(decoded.artist) or ""
+  local art = type(decoded.art) == "string" and noctalia.string.trim(decoded.art) or ""
+  local sig = title .. "\0" .. artist .. "\0" .. art
+  return { title = title, artist = artist, art = art }, sig
+end
+
+local function applyMediaInfo(raw)
+  local nextInfo, nextSig = decodeMediaInfo(raw)
+  if nextSig ~= mediaInfoSig then
+    mediaInfoSig = nextSig
+    noctalia.state.set("deskclock.mediaInfo", nextInfo)
+  end
+end
 
 local function apply(nextCovered)
   local changed = false
@@ -60,6 +91,10 @@ function onIpc(event, payload)
         noctalia.state.set("deskclock.locked", false)
       end
       return
+    elseif string.sub(event, 1, 11) == "media_info:" or (event == "media_info" and type(payload) == "string") then
+      local rawInfo = (event == "media_info") and payload or string.sub(event, 12)
+      applyMediaInfo(rawInfo)
+      return
     elseif string.sub(event, 1, 6) == "media:" or (event == "media" and type(payload) == "string") then
       local nextMedia = (event == "media") and payload or string.sub(event, 7)
       if nextMedia ~= mediaText then
@@ -74,7 +109,8 @@ function onIpc(event, payload)
     elseif event == "dump" then
       noctalia.log("deskclock.covered: " .. (noctalia.json.encode(covered) or "?")
         .. " locked=" .. tostring(locked)
-        .. " media=" .. mediaText)
+        .. " media=" .. mediaText
+        .. " mediaInfo=" .. (mediaInfoSig ~= "" and "set" or "empty"))
       return
     end
   end
@@ -90,6 +126,9 @@ end
 if noctalia.state.get("deskclock.media") ~= "" then
   noctalia.state.set("deskclock.media", "")
 end
+if noctalia.state.get("deskclock.mediaInfo") ~= nil then
+  noctalia.state.set("deskclock.mediaInfo", nil)
+end
 
 noctalia.runAsync({
   "sh",
@@ -100,6 +139,17 @@ noctalia.runAsync({
   if initial ~= "" and initial ~= mediaText then
     mediaText = initial
     noctalia.state.set("deskclock.media", initial)
+  end
+end)
+
+noctalia.runAsync({
+  "sh",
+  "-c",
+  'f="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr-pip-playing.media_info"; [ -r "$f" ] && cat "$f" || true',
+}, function(res)
+  local initial = noctalia.string.trim(res and res.stdout or "")
+  if initial ~= "" and mediaInfoSig == "" then
+    applyMediaInfo(initial)
   end
 end)
 

@@ -44,6 +44,34 @@ widget_spacing = 8
     padding = 10.0
     widget_spacing = 10
 
+[dock]
+enabled = true
+position = "bottom"
+smart_auto_hide = true
+auto_hide = false
+auto_hide_reveal_delay_ms = 200
+reserve_space = false
+compositor_blur = true
+background_opacity = 0.62
+border = "outline_variant"
+border_width = 1.0
+concave_edge_corners = false
+shadow = true
+radius = 18
+margin_edge = 8
+margin_ends = 10
+main_axis_padding = 12
+cross_axis_padding = 6
+item_spacing = 6
+icon_size = 38
+magnification = true
+magnification_scale = 1.32
+show_running = true
+show_dots = true
+show_instance_count = false
+launcher_position = "none"
+pinned = [ "kitty", "org.kde.dolphin", "firefox", "code-oss", "antigravity" ]
+
 [shell]
 button_borders = true
 card_borders = true
@@ -402,10 +430,10 @@ widget_order = [ "deskclock", "deskclock_hdmi", "audio_wave_edp", "audio_wave_hd
         show_when_idle = false
 
     [desktop_widgets.widget.deskclock]
-    box_height = 200.0
+    box_height = 248.0
     box_width = 460.0
     cx = 640.0
-    cy = 210.0
+    cy = 224.0
     output = "eDP-1"
     type = "andiakbar/deskclock:clock"
 
@@ -413,10 +441,10 @@ widget_order = [ "deskclock", "deskclock_hdmi", "audio_wave_edp", "audio_wave_hd
         background = false
 
     [desktop_widgets.widget.deskclock_hdmi]
-    box_height = 400.0
+    box_height = 480.0
     box_width = 920.0
     cx = 1920.0
-    cy = 630.0
+    cy = 650.0
     output = "HDMI-A-2"
     type = "andiakbar/deskclock:clock"
 

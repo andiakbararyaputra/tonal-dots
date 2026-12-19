@@ -5,12 +5,16 @@ local common = require("./lib/common.luau")
 
 local apps = noctalia.state.get("deskclock.apps") or {}
 local mediaText = noctalia.state.get("deskclock.media") or ""
+local mediaInfo = noctalia.state.get("deskclock.mediaInfo")
+if type(mediaInfo) ~= "table" then
+  mediaInfo = nil
+end
 local pomo = noctalia.state.get("deskclock.pomo")
 if type(pomo) ~= "table" then
   pomo = {}
 end
 local hoveredKey = nil
-local mediaHovered = false
+local hoveredCtrl = nil
 local pomoHovered = false
 local lastDate = nil
 local lastTime = nil
@@ -222,26 +226,122 @@ local function render(force)
     end
   end
 
-  if type(mediaText) == "string" and mediaText ~= "" then
+  local activeMedia = nil
+  if type(mediaInfo) == "table" and type(mediaInfo.title) == "string" and mediaInfo.title ~= "" then
+    activeMedia = {
+      title = mediaInfo.title,
+      artist = type(mediaInfo.artist) == "string" and mediaInfo.artist or "",
+      art = type(mediaInfo.art) == "string" and mediaInfo.art or "",
+    }
+  elseif type(mediaText) == "string" and mediaText ~= "" then
+    activeMedia = {
+      title = mediaText,
+      artist = "",
+      art = "",
+    }
+  end
+
+  if activeMedia then
+    local thumb
+    if activeMedia.art ~= "" then
+      thumb = ui.row({
+        width = 34,
+        height = 34,
+        radius = 10,
+        clip = true,
+        fill = "surface_container/0.55",
+        align = "center",
+        justify = "center",
+      }, {
+        ui.image({
+          key = activeMedia.art .. "|" .. activeMedia.title .. "|" .. activeMedia.artist,
+          path = activeMedia.art,
+          width = 34,
+          height = 34,
+        }),
+      })
+    else
+      thumb = ui.row({
+        width = 34,
+        height = 34,
+        radius = 10,
+        fill = "primary/0.16",
+        align = "center",
+        justify = "center",
+      }, {
+        ui.glyph({ name = "music", size = 16, color = "primary" }),
+      })
+    end
+
+    local textChildren = {
+      ui.label({
+        text = activeMedia.title,
+        fontSize = 12,
+        fontWeight = "semibold",
+        color = "on_surface/0.95",
+        maxLines = 1,
+        maxWidth = 190,
+      }),
+    }
+    if activeMedia.artist ~= "" then
+      table.insert(textChildren, ui.label({
+        text = activeMedia.artist,
+        fontSize = 11,
+        color = "on_surface/0.72",
+        maxLines = 1,
+        maxWidth = 190,
+      }))
+    end
+
+    local function ctrlPill(id, glyph, action, isPrimary)
+      local isHovered = (hoveredCtrl == id)
+      local fill
+      local fg
+      if isPrimary then
+        fill = isHovered and "primary" or "primary/0.85"
+        fg = "on_primary"
+      else
+        fill = isHovered and "surface_container/0.88" or "surface_container/0.40"
+        fg = isHovered and "on_surface" or "on_surface/0.82"
+      end
+      return ui.row({
+        key = "media-" .. id,
+        width = 26,
+        height = 26,
+        radius = 999,
+        fill = fill,
+        align = "center",
+        justify = "center",
+        onHover = function(state)
+          local nextCtrl = (state == "true") and id or nil
+          if nextCtrl ~= hoveredCtrl then
+            hoveredCtrl = nextCtrl
+            render(true)
+          end
+        end,
+        onClick = function()
+          noctalia.runAsync({ "noctalia", "msg", "media", action })
+        end,
+      }, {
+        ui.glyph({ name = glyph, size = 13, color = fg }),
+      })
+    end
+
     table.insert(rows, ui.row({
-      fill = mediaHovered and "surface_container/0.72" or "surface_container/0.58",
-      radius = 999,
-      paddingH = 14,
-      paddingV = 5,
-      gap = 6,
+      fill = "surface_container/0.58",
+      radius = 18,
+      paddingH = 10,
+      paddingV = 7,
+      gap = 10,
       align = "center",
       justify = "center",
-      onHover = "onMediaHover",
-      onClick = "onMediaClicked",
     }, {
-      ui.glyph({ name = mediaHovered and "player-play" or "music", size = 13, color = "primary" }),
-      ui.label({
-        text = mediaText,
-        fontSize = 12,
-        fontWeight = "medium",
-        color = mediaHovered and "on_surface/0.98" or "on_surface/0.88",
-        maxLines = 1,
-        maxWidth = 380,
+      thumb,
+      ui.column({ gap = 1, align = "start", justify = "center" }, textChildren),
+      ui.row({ gap = 4, align = "center", justify = "center" }, {
+        ctrlPill("prev", "player-track-prev", "previous", false),
+        ctrlPill("toggle", "player-pause", "toggle", true),
+        ctrlPill("next", "player-track-next", "next", false),
       }),
     }))
   end
@@ -256,18 +356,6 @@ end
 function update()
   render(false)
   scheduleNextMinute()
-end
-
-function onMediaHover(state)
-  local nextHovered = (state == "true")
-  if nextHovered ~= mediaHovered then
-    mediaHovered = nextHovered
-    render(true)
-  end
-end
-
-function onMediaClicked()
-  noctalia.runAsync({ "noctalia", "msg", "media", "toggle" })
 end
 
 function onPomoHover(state)
@@ -316,10 +404,18 @@ noctalia.state.watch("deskclock.apps", function(value)
   render(true)
 end)
 
+noctalia.state.watch("deskclock.mediaInfo", function(value)
+  mediaInfo = (type(value) == "table" and type(value.title) == "string" and value.title ~= "") and value or nil
+  if not mediaInfo and mediaText == "" then
+    hoveredCtrl = nil
+  end
+  render(true)
+end)
+
 noctalia.state.watch("deskclock.media", function(value)
   mediaText = type(value) == "string" and value or ""
-  if mediaText == "" then
-    mediaHovered = false
+  if not mediaInfo and mediaText == "" then
+    hoveredCtrl = nil
   end
   render(true)
 end)
