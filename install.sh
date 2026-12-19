@@ -166,6 +166,25 @@ run_doctor() {
             fi
         done
     fi
+    if selected "hypr" || selected "noctalia"; then
+        if [[ -f "$STATE_HOME/noctalia/look-preset" ]]; then
+            doc_ok "state: $STATE_HOME/noctalia/look-preset"
+        else
+            doc_warn "state: missing $STATE_HOME/noctalia/look-preset (run ./install.sh to seed)"
+        fi
+    fi
+    if selected "nvim" || selected "noctalia"; then
+        if [[ -f "$STATE_HOME/noctalia/nvim-palette.lua" ]]; then
+            doc_ok "state: $STATE_HOME/noctalia/nvim-palette.lua"
+        else
+            doc_warn "state: missing $STATE_HOME/noctalia/nvim-palette.lua (run ./install.sh to seed)"
+        fi
+        if [[ -f "$REPO/config/nvim/colors/tonal.lua" ]]; then
+            doc_ok "nvim: $REPO/config/nvim/colors/tonal.lua"
+        else
+            doc_fail "nvim: missing $REPO/config/nvim/colors/tonal.lua"
+        fi
+    fi
 
     echo
     echo "GTK glass imports:"
@@ -317,28 +336,42 @@ for entry in "${SEEDS[@]}"; do
     seeded=$((seeded + 1))
 done
 
-# Ensure Noctalia glass/terminal state files exist
-if selected "foot" || selected "alacritty" || selected "noctalia"; then
+# Ensure Noctalia glass/terminal/preset state files exist
+if selected "foot" || selected "alacritty" || selected "noctalia" || selected "hypr" || selected "nvim"; then
     noct_state="$STATE_HOME/noctalia"
     run mkdir -p "$noct_state"
-    if [[ ! -f "$noct_state/foot-mode.ini" ]]; then
-        echo "+ state: seeding $noct_state/foot-mode.ini"
-        if ((DRY_RUN)); then
-            echo "  [dry-run] write initial-color-theme=dark -> $noct_state/foot-mode.ini"
-        else
-            printf 'initial-color-theme=dark\n' > "$noct_state/foot-mode.ini"
+    if selected "foot" || selected "alacritty" || selected "noctalia"; then
+        if [[ ! -f "$noct_state/foot-mode.ini" ]]; then
+            echo "+ state: seeding $noct_state/foot-mode.ini"
+            if ((DRY_RUN)); then
+                echo "  [dry-run] write initial-color-theme=dark -> $noct_state/foot-mode.ini"
+            else
+                printf 'initial-color-theme=dark\n' > "$noct_state/foot-mode.ini"
+            fi
+        fi
+        if [[ ! -f "$noct_state/alacritty-mode.toml" ]]; then
+            echo "+ state: seeding $noct_state/alacritty-mode.toml"
+            if ((DRY_RUN)); then
+                echo "  [dry-run] write decorations_theme_variant = \"Dark\" -> $noct_state/alacritty-mode.toml"
+            else
+                printf '[window]\ndecorations_theme_variant = "Dark"\n' > "$noct_state/alacritty-mode.toml"
+            fi
         fi
     fi
-    if [[ ! -f "$noct_state/alacritty-mode.toml" ]]; then
-        echo "+ state: seeding $noct_state/alacritty-mode.toml"
-        if ((DRY_RUN)); then
-            echo "  [dry-run] write decorations_theme_variant = \"Dark\" -> $noct_state/alacritty-mode.toml"
-        else
-            printf '[window]\ndecorations_theme_variant = "Dark"\n' > "$noct_state/alacritty-mode.toml"
+    if selected "hypr" || selected "noctalia"; then
+        if [[ ! -f "$noct_state/look-preset" ]]; then
+            echo "+ state: seeding $noct_state/look-preset"
+            if ((DRY_RUN)); then
+                echo "  [dry-run] write crystal -> $noct_state/look-preset"
+            else
+                printf 'crystal\n' > "$noct_state/look-preset"
+            fi
         fi
     fi
-    if ! ((DRY_RUN)) && [[ -x "$CONFIG_HOME/noctalia/hooks/sync-glass-colors.sh" ]]; then
-        "$CONFIG_HOME/noctalia/hooks/sync-glass-colors.sh" >/dev/null 2>&1 || true
+    if selected "foot" || selected "alacritty" || selected "noctalia" || selected "nvim"; then
+        if ! ((DRY_RUN)) && [[ -x "$CONFIG_HOME/noctalia/hooks/sync-glass-colors.sh" ]]; then
+            "$CONFIG_HOME/noctalia/hooks/sync-glass-colors.sh" >/dev/null 2>&1 || true
+        fi
     fi
 fi
 
