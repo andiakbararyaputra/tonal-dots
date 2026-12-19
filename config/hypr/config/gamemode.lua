@@ -54,6 +54,18 @@ local function write_state()
     end
 end
 
+local function get_module(name)
+    local mod = package.loaded[name]
+    if type(mod) == "table" then
+        return mod
+    end
+    local ok, loaded = pcall(require, name)
+    if ok and type(loaded) == "table" then
+        return loaded
+    end
+    return nil
+end
+
 local function sh_quote(s)
     return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
 end
@@ -71,14 +83,14 @@ function M.enter(manual, notify)
     write_state()
     -- Set gaming bypass before leaving Eco Mode so glass.set_eco_bypass(false) never
     -- flashes Acrylic/glow/dim_inactive on for a frame while entering Gaming Mode.
-    local ok, glass = pcall(require, "config.glass")
-    if ok and type(glass) == "table" and type(glass.set_gaming_bypass) == "function" then
+    local glass = get_module("config.glass")
+    if glass and type(glass.set_gaming_bypass) == "function" then
         glass.set_gaming_bypass(true)
     end
     -- Leave Eco Mode after writing tonal-gamemode-active so gaming gets full refresh/perf
     -- and Eco Mode does not race desktop-widgets-show.
-    local ok_eco, eco = pcall(require, "config.ecomode")
-    if ok_eco and type(eco) == "table" and type(eco.is_active) == "function" and eco.is_active() then
+    local eco = get_module("config.ecomode")
+    if eco and type(eco.is_active) == "function" and eco.is_active() then
         eco.leave(false)
     end
     local prev_caffeine = file_exists(CAFFEINE_FILE) and "1" or "0"
@@ -97,7 +109,8 @@ function M.enter(manual, notify)
         "sh -c %s >/dev/null 2>&1",
         sh_quote(
             notify_cmd ..
-            "prev=$(noctalia msg notification-dnd-status 2>/dev/null | tr -d '[:space:]'); " ..
+            "prev=$(noctalia msg notification-dnd-status 2>/dev/null); " ..
+            "set -- $prev; prev=${1:-off}; " ..
             "[ \"$prev\" = on ] || prev=off; " ..
             "printf '%s\\n' \"$prev\" > " .. sh_quote(PREV_DND_FILE) .. "; " ..
             "noctalia msg notification-dnd-set on; " ..
@@ -115,8 +128,8 @@ function M.leave(notify)
     manual_mode = false
     os.remove(ACTIVE_FILE)
     os.remove(META_FILE)
-    local ok, glass = pcall(require, "config.glass")
-    if ok then
+    local glass = get_module("config.glass")
+    if glass and type(glass.set_gaming_bypass) == "function" then
         glass.set_gaming_bypass(false)
     end
     local restore_caffeine = true
@@ -140,7 +153,8 @@ function M.leave(notify)
         sh_quote(
             "prev=off; " ..
             "if [ -r " .. sh_quote(PREV_DND_FILE) .. " ]; then " ..
-            "  p=$(cat " .. sh_quote(PREV_DND_FILE) .. " 2>/dev/null | tr -d '[:space:]'); " ..
+            "  IFS= read -r p < " .. sh_quote(PREV_DND_FILE) .. " 2>/dev/null || p=''; " ..
+            "  set -- $p; p=${1:-}; " ..
             "  [ \"$p\" = on ] && prev=on; " ..
             "  rm -f " .. sh_quote(PREV_DND_FILE) .. "; " ..
             "fi; " ..
@@ -155,8 +169,8 @@ function M.leave(notify)
     if M.sync_timer then M.sync_timer:set_enabled(false) end
     M.sync_timer = hl.timer(function()
         M.sync_timer = nil
-        local ok_dc, dc = pcall(require, "config.deskclock")
-        if ok_dc and dc.sync then dc.sync(true) end
+        local dc = get_module("config.deskclock")
+        if dc and dc.sync then dc.sync(true) end
     end, { timeout = 250, type = "oneshot" })
 end
 
@@ -177,7 +191,10 @@ read_meta()
 
 hl.on("workspace.active", function(ws)
     if not ws or ws.special then return end
-    local name = (ws.name or ""):gsub("^name:", "")
+    local name = ws.name or ""
+    if name:sub(1, 5) == "name:" then
+        name = name:sub(6)
+    end
     if name == "gaming" then
         if not active then M.enter(false, false) end
     elseif active and not manual_mode then

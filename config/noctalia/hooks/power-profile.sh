@@ -93,8 +93,31 @@ else
     fi
 fi
 
-current="$(powerprofilesctl get 2>/dev/null || true)"
-current="${current//[[:space:]]/}"
+get_power_profile() {
+    local out=""
+    REPLY=""
+    if command -v busctl >/dev/null 2>&1; then
+        out="$(busctl get-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles ActiveProfile 2>/dev/null || true)"
+        if [[ "$out" =~ ^s[[:space:]]+\"([^\"]+)\" ]]; then
+            REPLY="${BASH_REMATCH[1]}"
+            return 0
+        fi
+        out="$(busctl get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile 2>/dev/null || true)"
+        if [[ "$out" =~ ^s[[:space:]]+\"([^\"]+)\" ]]; then
+            REPLY="${BASH_REMATCH[1]}"
+            return 0
+        fi
+    fi
+    if command -v powerprofilesctl >/dev/null 2>&1; then
+        out="$(powerprofilesctl get 2>/dev/null || true)"
+        out="${out//[[:space:]]/}"
+        [[ -n "$out" ]] && REPLY="$out"
+    fi
+    return 0
+}
+
+get_power_profile
+current="$REPLY"
 if [[ "$current" != "$target" ]]; then
     noctalia msg power-set "$target" >/dev/null 2>&1 || powerprofilesctl set "$target" >/dev/null 2>&1 || true
 fi

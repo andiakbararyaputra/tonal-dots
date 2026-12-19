@@ -6,6 +6,8 @@ local covered = {} -- output name -> bool
 local locked = false
 local mediaText = ""
 local mediaInfoSig = ""
+local lastMediaInfoRaw = nil
+local lastCoveredRaw = nil
 
 local function decodeMediaInfo(raw)
   if type(raw) ~= "string" then
@@ -30,6 +32,10 @@ local function decodeMediaInfo(raw)
 end
 
 local function applyMediaInfo(raw)
+  if raw == lastMediaInfoRaw then
+    return
+  end
+  lastMediaInfoRaw = raw
   local nextInfo, nextSig = decodeMediaInfo(raw)
   if nextSig ~= mediaInfoSig then
     mediaInfoSig = nextSig
@@ -114,8 +120,12 @@ function onIpc(event, payload)
       return
     end
   end
+  if raw == nil or raw == lastCoveredRaw then
+    return
+  end
   local nextCovered = parsePayload(raw)
   if nextCovered then
+    lastCoveredRaw = raw
     apply(nextCovered)
   end
 end
@@ -133,23 +143,20 @@ end
 noctalia.runAsync({
   "sh",
   "-c",
-  'f="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr-pip-playing.media"; [ -r "$f" ] && cat "$f" || true',
+  'd="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; [ -r "$d/hypr-pip-playing.media" ] && while IFS= read -r l || [ -n "$l" ]; do printf "%s\\n" "$l"; done < "$d/hypr-pip-playing.media"; printf "\\036\\n"; [ -r "$d/hypr-pip-playing.media_info" ] && while IFS= read -r l || [ -n "$l" ]; do printf "%s\\n" "$l"; done < "$d/hypr-pip-playing.media_info"; true',
 }, function(res)
-  local initial = noctalia.string.trim(res and res.stdout or "")
-  if initial ~= "" and initial ~= mediaText then
-    mediaText = initial
-    noctalia.state.set("deskclock.media", initial)
+  local stdout = res and res.stdout or ""
+  local sep = string.find(stdout, "\030", 1, true)
+  local rawMedia = sep and string.sub(stdout, 1, sep - 1) or stdout
+  local rawInfo = sep and string.sub(stdout, sep + 1) or ""
+  local initialMedia = noctalia.string.trim(rawMedia)
+  if initialMedia ~= "" and initialMedia ~= mediaText then
+    mediaText = initialMedia
+    noctalia.state.set("deskclock.media", initialMedia)
   end
-end)
-
-noctalia.runAsync({
-  "sh",
-  "-c",
-  'f="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr-pip-playing.media_info"; [ -r "$f" ] && cat "$f" || true',
-}, function(res)
-  local initial = noctalia.string.trim(res and res.stdout or "")
-  if initial ~= "" and mediaInfoSig == "" then
-    applyMediaInfo(initial)
+  local initialInfo = noctalia.string.trim(rawInfo)
+  if initialInfo ~= "" and mediaInfoSig == "" then
+    applyMediaInfo(initialInfo)
   end
 end)
 

@@ -1,5 +1,11 @@
 # Environment (also applies to non-interactive shells)
-fish_add_path -g ~/.local/bin ~/.cargo/bin ~/go/bin
+set -l _add_paths
+for _p in ~/.local/bin ~/.cargo/bin ~/go/bin
+    if test -d "$_p"; and not contains -- "$_p" $PATH
+        set -a _add_paths "$_p"
+    end
+end
+set -q _add_paths[1]; and set -gp PATH $_add_paths
 set -gx EDITOR nvim
 set -gx VISUAL nvim
 set -gx MANROFFOPT -c
@@ -49,13 +55,30 @@ if status is-interactive
     end
     functions -q enable_transience && enable_transience
 
-    # Notify when commands longer than 10s finish (from cachyos-fish-config)
+    # Notify when commands longer than 10s finish (from cachyos-fish-config).
+    # Lazy-loaded on first command to skip done.fish's startup `hyprctl activewindow` probe.
     set -g __done_min_cmd_duration 10000
-    test -f /usr/share/cachyos-fish-config/conf.d/done.fish
-    and source /usr/share/cachyos-fish-config/conf.d/done.fish
+    if test -f /usr/share/cachyos-fish-config/conf.d/done.fish
+        and begin
+            test -z "$SSH_CLIENT"
+            or begin
+                set -q __done_allow_nongraphical
+                and set -q __done_notification_command
+            end
+        end
+        function __tonal_lazy_done --on-event fish_preexec
+            functions -e __tonal_lazy_done
+            source /usr/share/cachyos-fish-config/conf.d/done.fish
+            functions -q __done_started; and __done_started $argv
+        end
+    end
 
-    # Better ls
-    type -q eza && alias ls='eza --icons=auto --group-directories-first'
+    # Better ls (defined directly instead of calling the `alias` wrapper)
+    if command -q eza
+        function ls --wraps='eza --icons=auto --group-directories-first' --description 'alias ls=eza --icons=auto --group-directories-first'
+            eza --icons=auto --group-directories-first $argv
+        end
+    end
 
     # Abbrs
     abbr lg 'lazygit'

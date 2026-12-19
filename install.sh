@@ -7,7 +7,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
-BACKUP="$CONFIG_HOME/tonal-dots-backup-$(date +%Y%m%d-%H%M%S)"
+printf -v _backup_ts '%(%Y%m%d-%H%M%S)T' -1
+BACKUP="$CONFIG_HOME/tonal-dots-backup-$_backup_ts"
 
 # name|source (relative to repo)|target
 LINKS=(
@@ -52,13 +53,13 @@ SEEDS=(
 )
 
 COMPONENTS=()
+declare -A _SEEN_COMP=()
 for l in "${LINKS[@]}" "${SEEDS[@]}"; do
     comp="${l%%|*}"
-    seen=0
-    for c in "${COMPONENTS[@]:-}"; do
-        [[ $c == "$comp" ]] && { seen=1; break; }
-    done
-    ((seen)) || COMPONENTS+=("$comp")
+    if [[ -z ${_SEEN_COMP[$comp]+x} ]]; then
+        _SEEN_COMP[$comp]=1
+        COMPONENTS+=("$comp")
+    fi
 done
 
 DRY_RUN=0
@@ -101,10 +102,32 @@ done
 
 for name in "${ONLY[@]:-}"; do
     [[ -n $name ]] || continue
-    found=0
-    for c in "${COMPONENTS[@]}"; do [[ $c == "$name" ]] && found=1; done
-    ((found)) || { echo "Unknown component: $name (see --list)" >&2; exit 1; }
+    [[ -n ${_SEEN_COMP[$name]+x} ]] || { echo "Unknown component: $name (see --list)" >&2; exit 1; }
 done
+
+parent_dir() {
+    local p="${1%/}"
+    local d="${p%/*}"
+    if [[ $d == "$p" ]]; then
+        PARENT_DIR='.'
+    elif [[ -z $d ]]; then
+        PARENT_DIR='/'
+    else
+        PARENT_DIR="$d"
+    fi
+}
+
+is_same_link() {
+    local target="$1" src="$2"
+    [[ -L $target ]] || return 1
+    # Fast zero-fork path: inode match handles valid symlinks directly.
+    [[ $target -ef $src ]] && return 0
+    # Fallback for dangling symlinks where -ef returns false.
+    local rt rs
+    rt="$(readlink -f "$target" 2>/dev/null || true)"
+    rs="$(readlink -f "$src" 2>/dev/null || true)"
+    [[ $rt == "$rs" ]]
+}
 
 run() {
     if ((DRY_RUN)); then echo "  [dry-run] $*"; else "$@"; fi
@@ -119,7 +142,7 @@ selected() {
 
 run_doctor() {
     local ok=0 warn=0 fail=0
-    local entry name src target resolved gtk_file script_file dep
+    local entry rest name src target resolved gtk_file script_file dep dep_path
 
     doc_ok()   { printf '  [OK]   %s\n' "$1"; ok=$((ok + 1)); }
     doc_warn() { printf '  [WARN] %s\n' "$1"; warn=$((warn + 1)); }
@@ -127,10 +150,12 @@ run_doctor() {
 
     echo "Symlinks (LINKS):"
     for entry in "${LINKS[@]}"; do
-        IFS='|' read -r name src target <<<"$entry"
+        name="${entry%%|*}"
         selected "$name" || continue
-        src="$REPO/$src"
-        if [[ -L $target && "$(readlink -f "$target" 2>/dev/null || true)" == "$(readlink -f "$src" 2>/dev/null || true)" ]]; then
+        rest="${entry#*|}"
+        src="$REPO/${rest%%|*}"
+        target="${rest#*|}"
+        if is_same_link "$target" "$src"; then
             doc_ok "$name: $target"
         elif [[ -L $target || -e $target ]]; then
             doc_fail "$name: $target does not point to $src"
@@ -142,8 +167,10 @@ run_doctor() {
     echo
     echo "Dynamic seeds (SEEDS):"
     for entry in "${SEEDS[@]}"; do
-        IFS='|' read -r name src target <<<"$entry"
+        name="${entry%%|*}"
         selected "$name" || continue
+        rest="${entry#*|}"
+        target="${rest#*|}"
         if [[ -L $target ]]; then
             resolved="$(readlink -f "$target" 2>/dev/null || true)"
             if [[ $resolved == "$REPO/"* ]]; then
@@ -222,8 +249,8 @@ run_doctor() {
     echo
     echo "Required dependencies:"
     for dep in hyprland noctalia jq python3; do
-        if command -v "$dep" >/dev/null 2>&1; then
-            doc_ok "$dep ($(command -v "$dep"))"
+        if dep_path="$(command -v "$dep" 2>/dev/null)"; then
+            doc_ok "$dep ($dep_path)"
         else
             doc_fail "$dep not found in PATH"
         fi
@@ -232,8 +259,8 @@ run_doctor() {
     echo
     echo "Optional dependencies:"
     for dep in pactl powerprofilesctl tesseract grim slurp wl-copy satty hyprpicker dbus-monitor; do
-        if command -v "$dep" >/dev/null 2>&1; then
-            doc_ok "$dep ($(command -v "$dep"))"
+        if dep_path="$(command -v "$dep" 2>/dev/null)"; then
+            doc_ok "$dep ($dep_path)"
         else
             doc_warn "$dep not found in PATH"
         fi
@@ -256,22 +283,22 @@ backup_rel() {
     elif [[ $target == "$DATA_HOME/"* ]]; then
         printf 'local/share/%s' "${target#"$DATA_HOME/"}"
     else
-        basename "$target"
+        printf '%s' "${target##*/}"
     fi
 }
 
 # If a parent directory is an old directory-level symlink into $REPO, convert it to a real directory
 # preserving any untracked local files (e.g. fish_variables, gtk.css) before linking children.
 unwrap_parent_symlink() {
-    local parent
-    parent="$(dirname "$1")"
-    if [[ -L $parent ]]; then
+    local PARENT_DIR
+    parent_dir "$1"
+    if [[ -L $PARENT_DIR ]]; then
         local resolved
-        resolved="$(readlink -f "$parent" 2>/dev/null || true)"
+        resolved="$(readlink -f "$PARENT_DIR" 2>/dev/null || true)"
         if [[ $resolved == "$REPO/"* ]]; then
-            echo "~ unwrap symlinked dir: $parent"
-            run rm "$parent"
-            run mkdir -p "$parent"
+            echo "~ unwrap symlinked dir: $PARENT_DIR"
+            run rm "$PARENT_DIR"
+            run mkdir -p "$PARENT_DIR"
         fi
     fi
 }
@@ -279,13 +306,15 @@ unwrap_parent_symlink() {
 linked=0 skipped=0 backed_up=0 seeded=0
 
 for entry in "${LINKS[@]}"; do
-    IFS='|' read -r name src target <<<"$entry"
+    name="${entry%%|*}"
     selected "$name" || continue
-    src="$REPO/$src"
+    rest="${entry#*|}"
+    src="$REPO/${rest%%|*}"
+    target="${rest#*|}"
 
     unwrap_parent_symlink "$target"
 
-    if [[ -L $target && "$(readlink -f "$target" 2>/dev/null || true)" == "$(readlink -f "$src")" ]]; then
+    if is_same_link "$target" "$src"; then
         echo "= $name ($target): already linked"
         skipped=$((skipped + 1))
         continue
@@ -294,21 +323,25 @@ for entry in "${LINKS[@]}"; do
     if [[ -e $target || -L $target ]]; then
         bpath="$BACKUP/$(backup_rel "$target")"
         echo "~ $name: backing up $target"
-        run mkdir -p "$(dirname "$bpath")"
+        parent_dir "$bpath"
+        run mkdir -p "$PARENT_DIR"
         run mv "$target" "$bpath"
         backed_up=$((backed_up + 1))
     fi
 
     echo "+ $name: $target -> $src"
-    run mkdir -p "$(dirname "$target")"
+    parent_dir "$target"
+    run mkdir -p "$PARENT_DIR"
     run ln -s "$src" "$target"
     linked=$((linked + 1))
 done
 
 for entry in "${SEEDS[@]}"; do
-    IFS='|' read -r name src target <<<"$entry"
+    name="${entry%%|*}"
     selected "$name" || continue
-    src="$REPO/$src"
+    rest="${entry#*|}"
+    src="$REPO/${rest%%|*}"
+    target="${rest#*|}"
 
     unwrap_parent_symlink "$target"
 
@@ -317,7 +350,8 @@ for entry in "${SEEDS[@]}"; do
         if [[ $resolved == "$REPO/"* ]]; then
             echo "~ $name: replacing repo symlink with local copy at $target"
             run rm "$target"
-            run mkdir -p "$(dirname "$target")"
+            parent_dir "$target"
+            run mkdir -p "$PARENT_DIR"
             run cp -f "$src" "$target"
             seeded=$((seeded + 1))
             continue
@@ -331,7 +365,8 @@ for entry in "${SEEDS[@]}"; do
     fi
 
     echo "+ $name: seeding $target"
-    run mkdir -p "$(dirname "$target")"
+    parent_dir "$target"
+    run mkdir -p "$PARENT_DIR"
     run cp "$src" "$target"
     seeded=$((seeded + 1))
 done

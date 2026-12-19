@@ -3,10 +3,17 @@
 
 local common = require("./lib/common.luau")
 
-local apps = noctalia.state.get("deskclock.apps") or {}
-local mediaText = noctalia.state.get("deskclock.media") or ""
+local setIntervalOnce = common.makeIntervalSetter()
+local apps = noctalia.state.get("deskclock.apps")
+if type(apps) ~= "table" then
+  apps = {}
+end
+local mediaText = noctalia.state.get("deskclock.media")
+if type(mediaText) ~= "string" then
+  mediaText = ""
+end
 local mediaInfo = noctalia.state.get("deskclock.mediaInfo")
-if type(mediaInfo) ~= "table" then
+if type(mediaInfo) ~= "table" or type(mediaInfo.title) ~= "string" or mediaInfo.title == "" then
   mediaInfo = nil
 end
 local pomo = noctalia.state.get("deskclock.pomo")
@@ -16,9 +23,83 @@ end
 local hoveredKey = nil
 local hoveredCtrl = nil
 local pomoHovered = false
-local lastDate = nil
-local lastTime = nil
-local lastPomoSig = nil
+local lastRenderSig = nil
+
+local function buildAppsSig(list)
+  local count = #list
+  if count == 0 then
+    return ""
+  end
+  local parts = {}
+  for i = 1, count do
+    local app = list[i]
+    local appKey = app.key or string.lower(app.name or "")
+    local appName = app.name or appKey
+    parts[i] = appKey
+      .. "\001" .. appName
+      .. "\001" .. (app.desktopEntry or "")
+      .. "\001" .. (app.icon or "")
+      .. "\001" .. tostring(app.count or 1)
+  end
+  return table.concat(parts, "\002")
+end
+
+local function buildActiveMedia()
+  if mediaInfo then
+    local title = mediaInfo.title
+    local artist = type(mediaInfo.artist) == "string" and mediaInfo.artist or ""
+    local art = type(mediaInfo.art) == "string" and mediaInfo.art or ""
+    return { title = title, artist = artist, art = art }, title .. "\001" .. artist .. "\001" .. art
+  elseif mediaText ~= "" then
+    return { title = mediaText, artist = "", art = "" }, mediaText .. "\001\001"
+  end
+  return nil, ""
+end
+
+local appsSig = buildAppsSig(apps)
+local activeMedia, mediaSig = buildActiveMedia()
+local render
+
+local function setHoveredCtrl(id, state)
+  local nextCtrl = (state == "true") and id or nil
+  if nextCtrl ~= hoveredCtrl then
+    hoveredCtrl = nextCtrl
+    render(false)
+  end
+end
+
+function onMediaPrevHover(state) setHoveredCtrl("prev", state) end
+function onMediaToggleHover(state) setHoveredCtrl("toggle", state) end
+function onMediaNextHover(state) setHoveredCtrl("next", state) end
+function onMediaPrevClick() noctalia.runAsync({ "noctalia", "msg", "media", "previous" }) end
+function onMediaToggleClick() noctalia.runAsync({ "noctalia", "msg", "media", "toggle" }) end
+function onMediaNextClick() noctalia.runAsync({ "noctalia", "msg", "media", "next" }) end
+
+local function ctrlPill(id, glyph, hoverCb, clickCb, isPrimary)
+  local isHovered = (hoveredCtrl == id)
+  local fill
+  local fg
+  if isPrimary then
+    fill = isHovered and "primary" or "primary/0.85"
+    fg = "on_primary"
+  else
+    fill = isHovered and "surface_container/0.88" or "surface_container/0.40"
+    fg = isHovered and "on_surface" or "on_surface/0.82"
+  end
+  return ui.row({
+    key = "media-" .. id,
+    width = 26,
+    height = 26,
+    radius = 999,
+    fill = fill,
+    align = "center",
+    justify = "center",
+    onHover = hoverCb,
+    onClick = clickCb,
+  }, {
+    ui.glyph({ name = glyph, size = 13, color = fg }),
+  })
+end
 
 local function pomoSig(p)
   if type(p) ~= "table" or p.active ~= true then
@@ -44,16 +125,22 @@ local function sanitizeArg(s)
   return string.gsub(tostring(s or ""), '["\\\r\n]', "")
 end
 
-local function render(force)
+render = function(force)
   local dateStr = noctalia.formatTime("{:%A  ·  %d %B}")
   local timeStr = noctalia.formatTime("{:%H:%M}")
   local sig = pomoSig(pomo)
-  if not force and dateStr == lastDate and timeStr == lastTime and sig == lastPomoSig then
+  local renderSig = dateStr
+    .. "\003" .. timeStr
+    .. "\003" .. sig
+    .. "\003" .. ((pomo.active == true and pomoHovered) and "1" or "0")
+    .. "\003" .. appsSig
+    .. "\003" .. ((#apps > 0 and hoveredKey) or "")
+    .. "\003" .. mediaSig
+    .. "\003" .. ((activeMedia and hoveredCtrl) or "")
+  if not force and renderSig == lastRenderSig then
     return
   end
-  lastDate = dateStr
-  lastTime = timeStr
-  lastPomoSig = sig
+  lastRenderSig = renderSig
 
   local hourStr, minStr = string.match(timeStr, "^(%d+):(%d+)$")
   local timeWidget
@@ -182,7 +269,7 @@ local function render(force)
           local nextKey = (state == "true") and appKey or nil
           if nextKey ~= hoveredKey then
             hoveredKey = nextKey
-            render(true)
+            render(false)
           end
         end,
         onClick = function()
@@ -224,21 +311,6 @@ local function render(force)
         }),
       }))
     end
-  end
-
-  local activeMedia = nil
-  if type(mediaInfo) == "table" and type(mediaInfo.title) == "string" and mediaInfo.title ~= "" then
-    activeMedia = {
-      title = mediaInfo.title,
-      artist = type(mediaInfo.artist) == "string" and mediaInfo.artist or "",
-      art = type(mediaInfo.art) == "string" and mediaInfo.art or "",
-    }
-  elseif type(mediaText) == "string" and mediaText ~= "" then
-    activeMedia = {
-      title = mediaText,
-      artist = "",
-      art = "",
-    }
   end
 
   if activeMedia then
@@ -284,46 +356,12 @@ local function render(force)
       }),
     }
     if activeMedia.artist ~= "" then
-      table.insert(textChildren, ui.label({
+      textChildren[2] = ui.label({
         text = activeMedia.artist,
         fontSize = 11,
         color = "on_surface/0.72",
         maxLines = 1,
         maxWidth = 190,
-      }))
-    end
-
-    local function ctrlPill(id, glyph, action, isPrimary)
-      local isHovered = (hoveredCtrl == id)
-      local fill
-      local fg
-      if isPrimary then
-        fill = isHovered and "primary" or "primary/0.85"
-        fg = "on_primary"
-      else
-        fill = isHovered and "surface_container/0.88" or "surface_container/0.40"
-        fg = isHovered and "on_surface" or "on_surface/0.82"
-      end
-      return ui.row({
-        key = "media-" .. id,
-        width = 26,
-        height = 26,
-        radius = 999,
-        fill = fill,
-        align = "center",
-        justify = "center",
-        onHover = function(state)
-          local nextCtrl = (state == "true") and id or nil
-          if nextCtrl ~= hoveredCtrl then
-            hoveredCtrl = nextCtrl
-            render(true)
-          end
-        end,
-        onClick = function()
-          noctalia.runAsync({ "noctalia", "msg", "media", action })
-        end,
-      }, {
-        ui.glyph({ name = glyph, size = 13, color = fg }),
       })
     end
 
@@ -339,9 +377,9 @@ local function render(force)
       thumb,
       ui.column({ gap = 1, align = "start", justify = "center" }, textChildren),
       ui.row({ gap = 4, align = "center", justify = "center" }, {
-        ctrlPill("prev", "player-track-prev", "previous", false),
-        ctrlPill("toggle", "player-pause", "toggle", true),
-        ctrlPill("next", "player-track-next", "next", false),
+        ctrlPill("prev", "player-track-prev", "onMediaPrevHover", "onMediaPrevClick", false),
+        ctrlPill("toggle", "player-pause", "onMediaToggleHover", "onMediaToggleClick", true),
+        ctrlPill("next", "player-track-next", "onMediaNextHover", "onMediaNextClick", false),
       }),
     }))
   end
@@ -350,7 +388,7 @@ local function render(force)
 end
 
 local function scheduleNextMinute()
-  noctalia.setUpdateInterval(common.msToNextMinute())
+  setIntervalOnce(common.msToNextMinute())
 end
 
 function update()
@@ -362,7 +400,7 @@ function onPomoHover(state)
   local nextHovered = (state == "true")
   if nextHovered ~= pomoHovered then
     pomoHovered = nextHovered
-    render(true)
+    render(false)
   end
 end
 
@@ -397,27 +435,32 @@ function onPomoClicked()
 end
 
 noctalia.state.watch("deskclock.apps", function(value)
-  apps = value or {}
+  apps = type(value) == "table" and value or {}
+  appsSig = buildAppsSig(apps)
   if #apps == 0 or findHoveredApp() == nil then
     hoveredKey = nil
   end
-  render(true)
+  render(false)
 end)
 
 noctalia.state.watch("deskclock.mediaInfo", function(value)
   mediaInfo = (type(value) == "table" and type(value.title) == "string" and value.title ~= "") and value or nil
-  if not mediaInfo and mediaText == "" then
+  activeMedia, mediaSig = buildActiveMedia()
+  if not activeMedia then
     hoveredCtrl = nil
   end
-  render(true)
+  render(false)
 end)
 
 noctalia.state.watch("deskclock.media", function(value)
   mediaText = type(value) == "string" and value or ""
-  if not mediaInfo and mediaText == "" then
-    hoveredCtrl = nil
+  if not mediaInfo then
+    activeMedia, mediaSig = buildActiveMedia()
+    if not activeMedia then
+      hoveredCtrl = nil
+    end
+    render(false)
   end
-  render(true)
 end)
 
 noctalia.state.watch("deskclock.pomo", function(value)

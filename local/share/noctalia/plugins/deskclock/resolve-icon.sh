@@ -16,20 +16,50 @@ done
 
 desktop=""
 for d in "${appdirs[@]}"; do
-    for f in "$d/$name.desktop" "$d/$lower.desktop"; do
-        [[ -f "$f" ]] && { desktop="$f"; break 2; }
-    done
+    if [[ -f "$d/$name.desktop" ]]; then
+        desktop="$d/$name.desktop"
+        break
+    fi
+    if [[ "$lower" != "$name" && -f "$d/$lower.desktop" ]]; then
+        desktop="$d/$lower.desktop"
+        break
+    fi
 done
 if [[ -z "$desktop" ]] && ((${#appdirs[@]} > 0)); then
+    wm_match="startupwmclass=$lower"
+    nm_match="name=$lower"
     while IFS= read -r candidate; do
-        if grep -iqFx -e "StartupWMClass=$name" -e "Name=$name" "$candidate" 2>/dev/null; then
+        [[ -r "$candidate" ]] || continue
+        matched=0
+        cand_icon=""
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if [[ -z "$cand_icon" && "$line" == Icon=* ]]; then
+                cand_icon="${line#Icon=}"
+            fi
+            if ((matched == 0)); then
+                lc="${line,,}"
+                if [[ "$lc" == "$wm_match" || "$lc" == "$nm_match" ]]; then
+                    matched=1
+                fi
+            fi
+            if ((matched == 1)) && [[ -n "$cand_icon" ]]; then
+                break
+            fi
+        done < "$candidate"
+        if ((matched == 1)); then
             desktop="$candidate"
+            [[ -n "$cand_icon" ]] && icon="$cand_icon"
             break
         fi
     done < <(grep -rilF -e "StartupWMClass=$name" -e "Name=$name" "${appdirs[@]}" 2>/dev/null)
-fi
-if [[ -n "$desktop" ]]; then
-    found=$(grep -m1 '^Icon=' "$desktop" | cut -d= -f2-)
+elif [[ -n "$desktop" ]]; then
+    found=""
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == Icon=* ]]; then
+            found="${line#Icon=}"
+            break
+        fi
+    done < "$desktop"
     [[ -n "$found" ]] && icon="$found"
 fi
 
@@ -40,7 +70,9 @@ for theme in Papirus-Dark Papirus hicolor breeze Adwaita; do
         dir="$base/$theme"
         [[ -d "$dir" ]] || continue
         for size in 48x48 64x64 scalable 32x32 128x128 256x256; do
-            for f in "$dir/$size/apps/$icon.svg" "$dir/$size/apps/$icon.png"; do
+            appsdir="$dir/$size/apps"
+            [[ -d "$appsdir" ]] || continue
+            for f in "$appsdir/$icon.svg" "$appsdir/$icon.png"; do
                 [[ -f "$f" ]] && { printf '%s\n' "$f"; exit 0; }
             done
         done

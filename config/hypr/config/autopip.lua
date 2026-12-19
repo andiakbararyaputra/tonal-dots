@@ -14,7 +14,7 @@ local SKIP_WS          = { gaming = true }
 local NATIVE_PIP_CLASS = "^(firefox|zen)" -- Ctrl+Shift+] opens the browser's own PiP
 local NATIVE_PIP_WAIT  = 2000 -- ms to wait for that PiP window before falling back
 -- Apps whose playback is always video (they don't inhibit idle or set a content type)
-local VIDEO_CLASSES    = { "^com%-nuvio%-app%-MainKt$", "^mpv$", "^vlc$" }
+local VIDEO_CLASSES    = { ["com-nuvio-app-MainKt"] = true, mpv = true, vlc = true }
 local SAMPLE_DELAY     = 1000 -- ms after a change before snapshotting idle inhibitors
 local SAMPLE_POLL      = 5000 -- ms between snapshots while a playing window is on screen
 
@@ -42,14 +42,19 @@ end
 local playing = playing_pids()
 
 local function is_video_app(w)
-    for _, pat in ipairs(VIDEO_CLASSES) do
-        if w.class:match(pat) then return true end
-    end
-    return false
+    return VIDEO_CLASSES[w.class] == true
 end
 
 local function is_pip_title(title)
+    local b = title:byte(1)
+    if b ~= 80 and b ~= 112 then return false end
     return title:match("^[Pp]icture[-%s]?[Ii]n[-%s]?[Pp]icture") ~= nil
+end
+
+local function strip_name_prefix(s)
+    if not s or s == "" then return "" end
+    if s:sub(1, 5) == "name:" then return s:sub(6) end
+    return s
 end
 
 -- Hidden surfaces may drop their idle inhibitor, so also use what we saw while visible
@@ -62,10 +67,10 @@ local function video_hint(w)
 end
 
 -- Returns "native", "shrink" or nil
-local function pip_kind(w, pids)
+local function pip_kind(w, pids, pip_pids)
     if w.pinned or w.hidden or not w.mapped or w.content_type == "game" or is_pip_title(w.title) then return nil end
 
-    if pids[w.pid] then
+    if pids[w.pid] and not (pip_pids and pip_pids[w.pid]) then
         if is_video_app(w) then return "shrink" end
         -- Firefox doesn't expose video playback in a normal window, so let its own PiP decide
         if w.fullscreen_client ~= 2 and w.class:match(NATIVE_PIP_CLASS) then return "native" end
@@ -76,15 +81,20 @@ local function pip_kind(w, pids)
 end
 
 local function find_video(ws_id, mon)
-    local pids = playing_pids()
+    local windows = hl.get_windows()
+    local pids = playing
+    local pip_pids = nil
     -- An app with a PiP already open is already following you (and the shortcut would toggle it off)
-    for _, w in ipairs(hl.get_windows()) do
-        if is_pip_title(w.title) then pids[w.pid] = nil end
+    for _, w in ipairs(windows) do
+        if is_pip_title(w.title) then
+            pip_pids = pip_pids or {}
+            pip_pids[w.pid] = true
+        end
     end
     local best, best_kind
-    for _, w in ipairs(hl.get_windows()) do
+    for _, w in ipairs(windows) do
         if w.workspace and w.workspace.id == ws_id and w.monitor and w.monitor.id == mon.id then
-            local kind = pip_kind(w, pids)
+            local kind = pip_kind(w, pids, pip_pids)
             if kind and (not best or w.focus_history_id < best.focus_history_id) then best, best_kind = w, kind end
         end
     end
@@ -155,8 +165,12 @@ local function place_pip(win, mon, aspect, min_w, force_small)
 end
 
 local function notify_deskclock()
-    local ok, dc = pcall(require, "config.deskclock")
-    if ok and dc.sync_badges then
+    local dc = package.loaded["config.deskclock"]
+    if not dc then
+        local ok, loaded = pcall(require, "config.deskclock")
+        if ok then dc = loaded end
+    end
+    if dc and dc.sync_badges then
         dc.sync_badges()
     end
 end
@@ -412,7 +426,7 @@ hl.on("workspace.active", function(ws)
     if prev_id == nil or prev_id == ws.id then return end
     on_change()
 
-    local target_name = (ws.name or ""):gsub("^name:", "")
+    local target_name = strip_name_prefix(ws.name)
     if SKIP_WS[target_name] then
         if saved then restore() end
         return
@@ -424,7 +438,7 @@ hl.on("workspace.active", function(ws)
     end
 
     local prev = hl.get_workspace(prev_id)
-    if prev and SKIP_WS[prev.name:gsub("^name:", "")] then return end
+    if prev and SKIP_WS[strip_name_prefix(prev.name)] then return end
 
     local w, kind = find_video(prev_id, mon)
     if kind == "native" then
@@ -516,21 +530,33 @@ hl.bind("SUPER + ALT + M", function()
 target=%d
 command -v pactl >/dev/null && command -v jq >/dev/null || exit 0
 has_ancestor() {
-    local p=$1 pp
+    local p=$1 k v pp
     while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null; do
         [ "$p" -eq "$target" ] && return 0
-        pp=$(awk "/^PPid:/{print \$2; exit}" "/proc/$p/status" 2>/dev/null)
+        pp=""
+        if [ -r "/proc/$p/status" ]; then
+            while read -r k v; do
+                if [ "$k" = "PPid:" ]; then
+                    pp=$v
+                    break
+                fi
+            done < "/proc/$p/status"
+        fi
         [ -z "$pp" ] || [ "$pp" -eq "$p" ] && break
         p=$pp
     done
     return 1
 }
 ids=""
-for pair in $(pactl -f json list sink-inputs 2>/dev/null | jq -r --argjson cs "$(pactl -f json list clients 2>/dev/null || echo "[]")" "(\$cs | map({key: (.index|tostring), value: (.properties[\"application.process.id\"] // .properties[\"pipewire.sec.pid\"])}) | from_entries) as \$p | .[] | \"\(.index):\(\$p[.client|tostring] // \"\")\"" 2>/dev/null); do
-    id=${pair%%:*}
-    cpid=${pair#*:}
+first_muted=""
+for entry in $(pactl -f json list sink-inputs 2>/dev/null | jq -r --argjson cs "$(pactl -f json list clients 2>/dev/null || echo "[]")" "(\$cs | map({key: (.index|tostring), value: (.properties[\"application.process.id\"] // .properties[\"pipewire.sec.pid\"])}) | from_entries) as \$p | .[] | \"\(.index):\(\$p[.client|tostring] // \"\"):\(.mute)\"" 2>/dev/null); do
+    id=${entry%%:*}
+    rest=${entry#*:}
+    cpid=${rest%%:*}
+    mstate=${rest#*:}
     if has_ancestor "$cpid"; then
         ids="$ids $id"
+        [ -z "$first_muted" ] && first_muted=$mstate
     fi
 done
 if [ -z "$ids" ]; then
@@ -540,13 +566,10 @@ fi
 for id in $ids; do
     pactl set-sink-input-mute "$id" toggle >/dev/null 2>&1
 done
-first=${ids%% *}
-[ -z "$first" ] && first=${ids# }
-muted=$(pactl -f json list sink-inputs 2>/dev/null | jq -r ".[] | select(.index == ${first}) | .mute" 2>/dev/null)
-if [ "$muted" = "true" ]; then
-    noctalia msg osd-show volume-off "PiP Muted" >/dev/null 2>&1
-else
+if [ "$first_muted" = "true" ]; then
     noctalia msg osd-show volume "PiP Unmuted" >/dev/null 2>&1
+else
+    noctalia msg osd-show volume-off "PiP Muted" >/dev/null 2>&1
 fi
 ' >/dev/null 2>&1]], pid)
     hl.exec_cmd(cmd)

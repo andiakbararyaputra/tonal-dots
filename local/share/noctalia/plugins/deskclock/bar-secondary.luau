@@ -6,14 +6,17 @@ local common = require("./lib/common.luau")
 local STATS_POLL_MS = 3000
 local ECO_STATS_POLL_MS = 5000
 local HIDDEN_POLL_MS = 3600000
+local setIntervalOnce = common.makeIntervalSetter()
+local statsBuf = {}
 local hovered = false
 local lastSig = nil
 local lastVisible = nil
 local lastEco = common.isEco()
+local lastLocked = common.locked()
 
 local function render(force)
-  if common.locked() then
-    noctalia.setUpdateInterval(HIDDEN_POLL_MS)
+  if lastLocked then
+    setIntervalOnce(HIDDEN_POLL_MS)
     return
   end
   local outName = barWidget.outputName and barWidget.outputName() or nil
@@ -23,18 +26,20 @@ local function render(force)
       lastVisible = false
     end
     lastSig = nil
-    noctalia.setUpdateInterval(HIDDEN_POLL_MS)
+    setIntervalOnce(HIDDEN_POLL_MS)
     return
   end
   if lastVisible ~= true then
     barWidget.setVisible(true)
     lastVisible = true
   end
-  noctalia.setUpdateInterval(common.isEco() and ECO_STATS_POLL_MS or STATS_POLL_MS)
-  local s = common.stats()
-  local sig = (hovered and "H|" or "N|") .. s.cpu .. "|" .. (s.cpuColor or "")
+  setIntervalOnce(lastEco and ECO_STATS_POLL_MS or STATS_POLL_MS)
+  local s = common.stats(statsBuf, hovered)
+  local sig
   if hovered then
-    sig = sig .. "|" .. s.temp .. "|" .. (s.tempColor or "") .. "|" .. s.ram .. "|" .. (s.ramColor or "")
+    sig = "H|" .. s.cpu .. "|" .. (s.cpuColor or "") .. "|" .. s.temp .. "|" .. (s.tempColor or "") .. "|" .. s.ram .. "|" .. (s.ramColor or "")
+  else
+    sig = "N|" .. s.cpu .. "|" .. (s.cpuColor or "")
   end
   if not force and lastSig == sig then
     return
@@ -42,15 +47,18 @@ local function render(force)
   lastSig = sig
   local items = { common.stat("cpu", s.cpu, s.cpuColor) }
   if hovered then
-    table.insert(items, common.stat("temperature", s.temp, s.tempColor))
-    table.insert(items, common.stat("cpu-2", s.ram, s.ramColor))
+    items[2] = common.stat("temperature", s.temp, s.tempColor)
+    items[3] = common.stat("cpu-2", s.ram, s.ramColor)
   end
   barWidget.render(ui.row({ gap = 12, align = "center", onHover = "onHover" }, items))
 end
 
 function onHover(state)
-  hovered = state == "true"
-  render(true)
+  local nextHovered = state == "true"
+  if nextHovered ~= hovered then
+    hovered = nextHovered
+    render(false)
+  end
 end
 
 function update()
@@ -62,15 +70,19 @@ function onClick()
 end
 
 noctalia.state.watch("deskclock.covered", function()
-  render(true)
+  render(false)
 end)
 
-noctalia.state.watch("deskclock.locked", function()
-  render(true)
+noctalia.state.watch("deskclock.locked", function(value)
+  local locked = value == true
+  if locked ~= lastLocked then
+    lastLocked = locked
+    render(not locked)
+  end
 end)
 
-noctalia.state.watch("deskclock.status", function()
-  local eco = common.isEco()
+noctalia.state.watch("deskclock.status", function(value)
+  local eco = type(value) == "table" and value.eco == true
   if eco ~= lastEco then
     lastEco = eco
     render(false)

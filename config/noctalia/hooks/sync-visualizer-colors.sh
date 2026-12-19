@@ -16,8 +16,10 @@ secondary=""
 while IFS= read -r line; do
     if [[ "$line" =~ ^local[[:space:]]+primary[[:space:]]*=[[:space:]]*\"rgb\(([0-9a-fA-F]{6})\)\" ]]; then
         primary="${BASH_REMATCH[1]}"
+        [[ -n "$secondary" ]] && break
     elif [[ "$line" =~ ^local[[:space:]]+secondary[[:space:]]*=[[:space:]]*\"rgb\(([0-9a-fA-F]{6})\)\" ]]; then
         secondary="${BASH_REMATCH[1]}"
+        [[ -n "$primary" ]] && break
     fi
 done < "$hypr_colors"
 
@@ -27,8 +29,10 @@ c1="#${primary,,}4d"
 c2="#${secondary,,}40"
 pair="${c1}:${c2}"
 
-mkdir -p "$state_dir"
-if (( force == 0 )) && [[ -r "$cache_file" ]] && [[ "$(<"$cache_file")" == "$pair" ]]; then
+[[ -d "$state_dir" ]] || mkdir -p "$state_dir"
+cached=""
+[[ -r "$cache_file" ]] && { IFS= read -r cached < "$cache_file" || true; }
+if (( force == 0 )) && [[ "$cached" == "$pair" ]]; then
     exit 0
 fi
 
@@ -38,4 +42,4 @@ for widget in audio_wave_edp audio_wave_hdmi; do
     noctalia msg config-set "desktop_widgets.widget.${widget}.settings.show_wave" true >/dev/null 2>&1 || true
 done
 
-printf '%s\n' "$pair" > "$cache_file"
+printf '%s\n' "$pair" > "${cache_file}.tmp" && mv -f "${cache_file}.tmp" "$cache_file"

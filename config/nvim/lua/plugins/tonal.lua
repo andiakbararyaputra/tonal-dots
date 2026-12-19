@@ -8,7 +8,11 @@
 vim.api.nvim_create_autocmd("VimEnter", {
     once = true,
     group = vim.api.nvim_create_augroup("tonal_colorscheme", { clear = true }),
-    callback = function() pcall(vim.cmd.colorscheme, "tonal") end,
+    callback = function()
+        if vim.g.colors_name ~= "tonal" then
+            pcall(vim.cmd.colorscheme, "tonal")
+        end
+    end,
 })
 
 -- optional = true so this only applies if LazyVim is already installed

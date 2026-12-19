@@ -21,18 +21,55 @@ merge() {
     } 8>"$out.merge.lock"
 }
 
+read_all() {
+    REPLY=""
+    if [[ -r "$1" ]]; then
+        IFS= read -r -d '' REPLY < "$1" || true
+    fi
+    return 0
+}
+
 push_media() {
     local media="${1:-}" media_info="${2:-}"
-    if [[ ! -f "$out.media" || "$(<"$out.media")" != "$media" ]]; then
+    read_all "$out.media"
+    if [[ ! -f "$out.media" || "$REPLY" != "$media" ]]; then
         printf '%s' "$media" >"$out.media.tmp" && mv -f "$out.media.tmp" "$out.media"
         command -v noctalia >/dev/null 2>&1 &&
             noctalia msg plugin andiakbar/deskclock:barswap all "media:${media}" >/dev/null 2>&1 || true
     fi
-    if [[ ! -f "$out.media_info" || "$(<"$out.media_info")" != "$media_info" ]]; then
+    read_all "$out.media_info"
+    if [[ ! -f "$out.media_info" || "$REPLY" != "$media_info" ]]; then
         printf '%s' "$media_info" >"$out.media_info.tmp" && mv -f "$out.media_info.tmp" "$out.media_info"
         command -v noctalia >/dev/null 2>&1 &&
             noctalia msg plugin andiakbar/deskclock:barswap all "media_info:${media_info}" >/dev/null 2>&1 || true
     fi
+}
+
+urldecode() {
+    local rest="$1" out_str="" hex=""
+    local re_pct='^([^%]*)%([0-9A-Fa-f]{2})(.*)$'
+    while [[ "$rest" =~ $re_pct ]]; do
+        if [[ "${BASH_REMATCH[2]}" == "00" ]]; then
+            out_str+="${BASH_REMATCH[1]}%00"
+        else
+            printf -v hex '\\x%s' "${BASH_REMATCH[2]}"
+            printf -v hex '%b' "$hex"
+            out_str+="${BASH_REMATCH[1]}${hex}"
+        fi
+        rest="${BASH_REMATCH[3]}"
+    done
+    REPLY="${out_str}${rest}"
+}
+
+json_escape_simple() {
+    local s="$1"
+    if [[ "$s" == *[[:cntrl:]]* ]]; then
+        return 1
+    fi
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    REPLY="$s"
+    return 0
 }
 
 resolve_art() {
@@ -43,13 +80,15 @@ resolve_art() {
         if [[ "$art_path" == localhost/* ]]; then
             art_path="${art_path#localhost}"
         fi
-        if [[ "$art_path" == *%* ]] && command -v python3 >/dev/null 2>&1; then
-            art_path=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1]), end="")' "$art_path" 2>/dev/null) || return 0
+        if [[ "$art_path" == *%* ]]; then
+            urldecode "$art_path"
+            art_path="$REPLY"
         fi
         [[ -r "$art_path" ]] && printf '%s' "$art_path"
     elif [[ "$art_url" == http://* || "$art_url" == https://* ]]; then
         command -v curl >/dev/null 2>&1 || return 0
-        if [[ -f "$out.art.url" && -s "$out.art" && "$(<"$out.art.url")" == "$art_url" ]]; then
+        read_all "$out.art.url"
+        if [[ -f "$out.art.url" && -s "$out.art" && "$REPLY" == "$art_url" ]]; then
             printf '%s' "$out.art"
             return 0
         fi
@@ -65,11 +104,10 @@ resolve_art() {
 }
 
 extract_media() {
-    local player="$1" meta parsed legacy title artist art_url art_path="" info=""
+    local player="$1" parsed legacy title artist art_url art_path="" info="" j_title="" j_artist="" j_art=""
     command -v jq >/dev/null 2>&1 || return 0
-    meta=$(busctl --user get-property --json=short "$player" /org/mpris/MediaPlayer2 \
-        org.mpris.MediaPlayer2.Player Metadata 2>/dev/null) || return 0
-    parsed=$(printf '%s' "$meta" | jq -r '
+    parsed=$(busctl --user get-property --json=short "$player" /org/mpris/MediaPlayer2 \
+        org.mpris.MediaPlayer2.Player Metadata 2>/dev/null | jq -r '
         def clean: tostring | gsub("[\\r\\n\\t]+"; " ") | sub("^ +"; "") | sub(" +$"; "");
         def trunc($n): if length > $n then .[:($n - 1)] + "…" else . end;
         .data as $d |
@@ -87,15 +125,27 @@ extract_media() {
     } <<<"$parsed"
     if [[ -n "$title" ]]; then
         art_path=$(resolve_art "$art_url")
-        info=$(jq -cn --arg title "$title" --arg artist "$artist" --arg art "$art_path" \
-            '{title: $title, artist: $artist, art: $art}' 2>/dev/null) || info=""
+        if json_escape_simple "$title"; then
+            j_title="$REPLY"
+            if json_escape_simple "$artist"; then
+                j_artist="$REPLY"
+                if json_escape_simple "$art_path"; then
+                    j_art="$REPLY"
+                    info="{\"title\":\"${j_title}\",\"artist\":\"${j_artist}\",\"art\":\"${j_art}\"}"
+                fi
+            fi
+        fi
+        if [[ -z "$info" ]]; then
+            info=$(jq -cn --arg title "$title" --arg artist "$artist" --arg art "$art_path" \
+                '{title: $title, artist: $artist, art: $art}' 2>/dev/null) || info=""
+        fi
     fi
     printf '%s\n%s' "$legacy" "$info"
 }
 
 mpris_scan() {
-    local name status pid media="" media_info="" extracted
-    while read -r name _; do
+    local name pid status media="" media_info="" extracted
+    while read -r name pid _; do
         [[ $name == org.mpris.MediaPlayer2.* ]] || continue
         status=$(busctl --user get-property "$name" /org/mpris/MediaPlayer2 \
             org.mpris.MediaPlayer2.Player PlaybackStatus 2>/dev/null) || continue
@@ -107,9 +157,13 @@ mpris_scan() {
                 IFS= read -r media_info || true
             } <<<"$extracted"
         fi
-        pid=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
-            org.freedesktop.DBus GetConnectionUnixProcessID s "$name" 2>/dev/null) || continue
-        echo "${pid#u }"
+        if [[ "$pid" =~ ^[0-9]+$ ]]; then
+            echo "$pid"
+        else
+            pid=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+                org.freedesktop.DBus GetConnectionUnixProcessID s "$name" 2>/dev/null) || continue
+            echo "${pid#u }"
+        fi
     done < <(busctl --user list --acquired --no-legend --no-pager 2>/dev/null) >"$out.mpris.tmp"
     mv -f "$out.mpris.tmp" "$out.mpris"
     push_media "$media" "$media_info"
@@ -130,13 +184,19 @@ with_parents() {
 }
 
 audio_scan() {
-    local pid
-    for pid in $(jq -rn \
-        --argjson s "$(pactl -f json list sink-inputs 2>/dev/null || echo '[]')" \
-        --argjson c "$(pactl -f json list clients 2>/dev/null || echo '[]')" \
-        '($c | map({ key: (.index | tostring), value: (.properties["application.process.id"] // .properties["pipewire.sec.pid"]) })
-          | from_entries) as $pids
-         | $s[] | select(.corked == false) | $pids[.client | tostring] // empty' 2>/dev/null); do
+    local sink_inputs="" client_ids="" pid=""
+    sink_inputs="$(pactl -f json list sink-inputs 2>/dev/null || echo '[]')"
+    client_ids="$(jq -r '.[] | select(.corked == false) | .client // empty' <<<"$sink_inputs" 2>/dev/null || true)"
+    if [[ -z "$client_ids" ]]; then
+        : >"$out.audio.tmp"
+        mv -f "$out.audio.tmp" "$out.audio"
+        return 0
+    fi
+    for pid in $(pactl -f json list clients 2>/dev/null | jq -r --arg ids "$client_ids" '
+        (reduce ($ids | split("\n")[] | select(length > 0)) as $k ({}; .[$k] = true)) as $want
+        | .[] | select($want[.index | tostring])
+        | (.properties["application.process.id"] // .properties["pipewire.sec.pid"]) // empty
+    ' 2>/dev/null); do
         with_parents "$pid"
     done >"$out.audio.tmp"
     mv -f "$out.audio.tmp" "$out.audio"

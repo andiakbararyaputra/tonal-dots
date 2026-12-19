@@ -90,23 +90,35 @@ local function find_edp1()
     return nil
 end
 
+local function get_module(name)
+    local mod = package.loaded[name]
+    if type(mod) == "table" then
+        return mod
+    end
+    local ok, loaded = pcall(require, name)
+    if ok and type(loaded) == "table" then
+        return loaded
+    end
+    return nil
+end
+
 local function apply_eco_animations()
-    local ok, anim = pcall(require, "config.animations")
-    if ok and type(anim) == "table" and type(anim.apply_eco) == "function" then
+    local anim = get_module("config.animations")
+    if anim and type(anim.apply_eco) == "function" then
         anim.apply_eco()
     end
 end
 
 local function apply_default_animations()
-    local ok, anim = pcall(require, "config.animations")
-    if ok and type(anim) == "table" and type(anim.apply_default) == "function" then
+    local anim = get_module("config.animations")
+    if anim and type(anim.apply_default) == "function" then
         anim.apply_default()
     end
 end
 
 local function set_glass_bypass(flag)
-    local ok, glass = pcall(require, "config.glass")
-    if ok and type(glass) == "table" and type(glass.set_eco_bypass) == "function" then
+    local glass = get_module("config.glass")
+    if glass and type(glass.set_eco_bypass) == "function" then
         glass.set_eco_bypass(flag)
     end
 end
@@ -192,8 +204,8 @@ function M.leave(notify)
         M.sync_timer = hl.timer(function()
             M.sync_timer = nil
             if file_exists(GAMEMODE_FILE) or active then return end
-            local ok_dc, dc = pcall(require, "config.deskclock")
-            if ok_dc and type(dc) == "table" then
+            local dc = get_module("config.deskclock")
+            if dc then
                 if type(dc.sync) == "function" then
                     dc.sync(true)
                 end
@@ -205,16 +217,24 @@ function M.leave(notify)
 end
 
 function M.sync_from_power(profile)
+    if profile ~= "power-saver" then
+        if active and not manual_mode then
+            M.leave(false)
+        end
+        return
+    end
+    if active then return end
+
     local gm_active = file_exists(GAMEMODE_FILE)
-    local ok_gm, gm = pcall(require, "config.gamemode")
-    if ok_gm and type(gm) == "table" and type(gm.is_active) == "function" then
-        gm_active = gm_active or gm.is_active()
+    if not gm_active then
+        local gm = get_module("config.gamemode")
+        if gm and type(gm.is_active) == "function" then
+            gm_active = gm.is_active()
+        end
     end
 
-    if profile == "power-saver" and not gm_active then
+    if not gm_active then
         M.enter(false, false)
-    elseif profile ~= "power-saver" and active and not manual_mode then
-        M.leave(false)
     end
 end
 

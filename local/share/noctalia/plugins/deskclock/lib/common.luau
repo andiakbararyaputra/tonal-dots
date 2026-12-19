@@ -33,49 +33,65 @@ function M.msToNextMinute()
   return math.max(1000, (60 - sec) * 1000 + 250)
 end
 
-function M.stats()
+function M.makeIntervalSetter()
+  local lastMs = nil
+  return function(ms)
+    if lastMs ~= ms then
+      lastMs = ms
+      noctalia.setUpdateInterval(ms)
+    end
+  end
+end
+
+function M.stats(out, includeDetails)
   local s = noctalia.systemStats()
-  local out = {
-    cpu = "--%",
-    temp = "--°C",
-    ram = "-- GiB",
-    cpuColor = nil,
-    tempColor = nil,
-    ramColor = nil,
-  }
+  local dst = out or {}
+  dst.cpu = "--%"
+  dst.cpuColor = nil
+  if includeDetails ~= false then
+    dst.temp = "--°C"
+    dst.ram = "-- GiB"
+    dst.tempColor = nil
+    dst.ramColor = nil
+  end
   if s == nil then
-    return out
+    return dst
   end
-  if s.cpu and s.cpu.usagePercent then
-    local cpuPct = s.cpu.usagePercent
-    out.cpu = string.format("%d%%", math.floor(cpuPct + 0.5))
+  local cpu = s.cpu
+  if cpu and cpu.usagePercent then
+    local cpuPct = cpu.usagePercent
+    dst.cpu = string.format("%d%%", math.floor(cpuPct + 0.5))
     if cpuPct >= 85 then
-      out.cpuColor = "error"
+      dst.cpuColor = "error"
     elseif cpuPct >= 65 then
-      out.cpuColor = "tertiary"
+      dst.cpuColor = "tertiary"
     end
   end
-  if s.cpu and s.cpu.tempC then
-    local tempC = s.cpu.tempC
-    out.temp = string.format("%d°C", math.floor(tempC + 0.5))
+  if includeDetails == false then
+    return dst
+  end
+  if cpu and cpu.tempC then
+    local tempC = cpu.tempC
+    dst.temp = string.format("%d°C", math.floor(tempC + 0.5))
     if tempC >= 85 then
-      out.tempColor = "error"
+      dst.tempColor = "error"
     elseif tempC >= 72 then
-      out.tempColor = "tertiary"
+      dst.tempColor = "tertiary"
     end
   end
-  if s.ram and s.ram.usedMb then
-    out.ram = string.format("%.1f GiB", s.ram.usedMb / 1024)
-    if s.ram.totalMb and s.ram.totalMb > 0 then
-      local ramPct = (s.ram.usedMb / s.ram.totalMb) * 100
+  local ram = s.ram
+  if ram and ram.usedMb then
+    dst.ram = string.format("%.1f GiB", ram.usedMb / 1024)
+    if ram.totalMb and ram.totalMb > 0 then
+      local ramPct = (ram.usedMb / ram.totalMb) * 100
       if ramPct >= 85 then
-        out.ramColor = "error"
+        dst.ramColor = "error"
       elseif ramPct >= 75 then
-        out.ramColor = "tertiary"
+        dst.ramColor = "tertiary"
       end
     end
   end
-  return out
+  return dst
 end
 
 function M.stat(glyph, text, color)

@@ -19,11 +19,9 @@ require("config.deskclock")
 -- HyprMod managed settings
 require("hyprland-gui")
 
--- For Noctalia Color templates
-require("noctalia").apply_theme()
-
 -- Eco Mode state must load before config.glass so reloads preserve eco bypass
 require("config.ecomode")
 
--- Liquid Glass shader, dynamic tint, and translucent rim borders (must run after noctalia)
+-- Liquid Glass reads noctalia.colors directly and overrides all noctalia.apply_theme() keys,
+-- avoiding a redundant hl.config() pass on startup and reload.
 require("config.glass").apply()

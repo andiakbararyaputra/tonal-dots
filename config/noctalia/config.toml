@@ -358,7 +358,7 @@ pre_action_fade_seconds = 2.0
     # Noctalia has no AC/battery condition, so check Mains, USB-C charging, or Battery status here
     [idle.behavior.suspend-on-battery]
     action = "command"
-    command = "sh -c 'for s in /sys/class/power_supply/*; do [ -d \"$s\" ] || continue; t=$(cat \"$s/type\" 2>/dev/null); o=$(cat \"$s/online\" 2>/dev/null); st=$(cat \"$s/status\" 2>/dev/null); if [ \"$t\" = Mains ] && [ \"$o\" = 1 ]; then exit 0; fi; if [ \"$t\" = Battery ] && { [ \"$st\" = Charging ] || [ \"$st\" = Full ]; }; then exit 0; fi; done; systemctl suspend'"
+    command = "sh -c 'for s in /sys/class/power_supply/*; do [ -d \"$s\" ] || continue; t=; IFS= read -r t < \"$s/type\" 2>/dev/null || true; if [ \"$t\" = Mains ]; then o=; IFS= read -r o < \"$s/online\" 2>/dev/null || true; [ \"$o\" = 1 ] && exit 0; elif [ \"$t\" = Battery ]; then st=; IFS= read -r st < \"$s/status\" 2>/dev/null || true; case \"$st\" in Charging|Full) exit 0 ;; esac; fi; done; systemctl suspend'"
     enabled = true
     timeout = 900
 

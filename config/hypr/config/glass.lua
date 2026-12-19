@@ -14,6 +14,10 @@ local ECO_FILE      = RUNTIME_DIR .. "/tonal-eco-active"
 
 local DEFAULT_PRESET = "crystal"
 local PRESET_ORDER = { "crystal", "editorial", "zen", "ink" }
+local PRESET_INDEX = { crystal = 1, editorial = 2, zen = 3, ink = 4 }
+local DEFAULT_REFRACTION = { dark = 30, light = 28 }
+local DEFAULT_VIBRANCY   = { dark = 0.24, light = 0.20 }
+local DEFAULT_SHADOW_OFFSET = { 0, 6 }
 local PRESETS = {
     crystal = {
         id = "crystal",
@@ -103,12 +107,23 @@ local function read_preset_id()
     return DEFAULT_PRESET
 end
 
-local function write_preset_id(id)
+local last_apply_sig = nil
+local last_preset_id = nil
+local last_preset_file_ok = false
+
+local function ensure_state_dir()
     os.execute("mkdir -p " .. sh_quote(STATE_DIR))
+end
+
+local function write_preset_id(id)
     local tmp = PRESET_FILE .. ".tmp"
     local f = io.open(tmp, "w")
     if not f then
-        return false
+        ensure_state_dir()
+        f = io.open(tmp, "w")
+        if not f then
+            return false
+        end
     end
     f:write(id, "\n")
     f:close()
@@ -117,6 +132,8 @@ local function write_preset_id(id)
         os.remove(tmp)
         return false
     end
+    last_preset_id = id
+    last_preset_file_ok = true
     return true
 end
 
@@ -145,20 +162,19 @@ local function extract_hex(color_str, fallback)
     return fallback
 end
 
+local function hex_to_rgb(hex)
+    local n = tonumber(hex, 16) or 0
+    return (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff
+end
+
 local function hex_luma(hex)
-    local r = tonumber(hex:sub(1, 2), 16) or 0
-    local g = tonumber(hex:sub(3, 4), 16) or 0
-    local b = tonumber(hex:sub(5, 6), 16) or 0
+    local r, g, b = hex_to_rgb(hex)
     return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
 end
 
 local function blend_hex(hex_a, hex_b, t)
-    local ar = tonumber(hex_a:sub(1, 2), 16) or 0
-    local ag = tonumber(hex_a:sub(3, 4), 16) or 0
-    local ab = tonumber(hex_a:sub(5, 6), 16) or 0
-    local br = tonumber(hex_b:sub(1, 2), 16) or 0
-    local bg = tonumber(hex_b:sub(3, 4), 16) or 0
-    local bb = tonumber(hex_b:sub(5, 6), 16) or 0
+    local ar, ag, ab = hex_to_rgb(hex_a)
+    local br, bg, bb = hex_to_rgb(hex_b)
 
     local r = math.floor(ar + (br - ar) * t + 0.5)
     local g = math.floor(ag + (bg - ag) * t + 0.5)
@@ -207,8 +223,8 @@ local function build_blur_config(use_acrylic, is_light, palette, preset)
         and blend_hex("f6f9ff", palette.primary, 0.10)
         or blend_hex(palette.surface, blend_hex("c6d8ec", palette.primary, 0.42), 0.24)
     local tint_alpha = is_light and "62" or "3f"
-    local ref = preset and preset.acrylic_refraction or { dark = 30, light = 28 }
-    local vib = preset and preset.vibrancy or { dark = 0.24, light = 0.20 }
+    local ref = (preset and preset.acrylic_refraction) or DEFAULT_REFRACTION
+    local vib = (preset and preset.vibrancy) or DEFAULT_VIBRANCY
     local clarity = (preset and preset.acrylic_clarity) or 0.08
 
     return {
@@ -423,7 +439,7 @@ local function build_shadow(enabled, is_light, preset)
         enabled = true,
         range = (preset and preset.shadow_range) or 22,
         render_power = 3,
-        offset = (preset and preset.shadow_offset) or { 0, 6 },
+        offset = (preset and preset.shadow_offset) or DEFAULT_SHADOW_OFFSET,
         color = is_light and "rgba(0000002e)" or "rgba(00000042)",
         color_inactive = is_light and "rgba(0000001a)" or "rgba(00000026)",
     }
@@ -561,15 +577,29 @@ function M.is_active()
     return (preset.blur_mode == "acrylic") and M.is_enabled() and not gaming_bypass and not eco_bypass
 end
 
-function M.apply(reload_palette, from_bypass)
+local function apply_internal(reload_palette, from_bypass, skip_if_unchanged, known_enabled)
     if not from_bypass then
         gaming_bypass = file_exists(GAMEMODE_FILE)
         eco_bypass = file_exists(ECO_FILE)
     end
-    local preset = PRESETS[read_preset_id()]
+    local preset_id = read_preset_id()
+    local preset = PRESETS[preset_id]
     local palette = load_palette(reload_palette == true)
+    local enabled = (known_enabled ~= nil) and known_enabled or M.is_enabled()
+    local sig = preset_id
+        .. (enabled and "|1" or "|0")
+        .. (gaming_bypass and "1" or "0")
+        .. (eco_bypass and "1|" or "0|")
+        .. palette.primary .. "|" .. palette.secondary .. "|" .. palette.on_secondary
+        .. "|" .. palette.surface .. "|" .. palette.on_surface
+        .. "|" .. palette.error .. "|" .. palette.on_error
+    if skip_if_unchanged and sig == last_apply_sig then
+        return
+    end
+    last_apply_sig = sig
+
     local is_light = hex_luma(palette.surface) >= 0.5
-    local use_acrylic = (preset.blur_mode == "acrylic") and M.is_enabled() and not gaming_bypass and not eco_bypass
+    local use_acrylic = (preset.blur_mode == "acrylic") and enabled and not gaming_bypass and not eco_bypass
     local use_glow = preset.glow and use_acrylic
     local use_shadow = not eco_bypass
     local use_dim = not gaming_bypass
@@ -594,12 +624,23 @@ function M.apply(reload_palette, from_bypass)
     })
 end
 
+function M.apply(reload_palette, from_bypass)
+    apply_internal(reload_palette, from_bypass, false)
+end
+
 function M.set_preset(id, notify)
     if type(id) ~= "string" or not PRESETS[id] then
         return nil
     end
-    write_preset_id(id)
-    M.apply(false)
+    if not (last_preset_file_ok and last_preset_id == id) then
+        if read_preset_id() == id and file_exists(PRESET_FILE) then
+            last_preset_id = id
+            last_preset_file_ok = true
+        else
+            write_preset_id(id)
+        end
+    end
+    apply_internal(false, false, true)
     if notify then
         hl.exec_cmd("noctalia msg osd-show sparkles " .. sh_quote("Look: " .. PRESETS[id].label))
     end
@@ -608,38 +649,36 @@ end
 
 function M.cycle_preset()
     local current = read_preset_id()
-    local idx = 1
-    for i, id in ipairs(PRESET_ORDER) do
-        if id == current then
-            idx = i
-            break
-        end
-    end
+    local idx = PRESET_INDEX[current] or 1
     local next_id = PRESET_ORDER[(idx % #PRESET_ORDER) + 1]
     return M.set_preset(next_id, true)
 end
 
 function M.refresh()
-    package.loaded["noctalia"] = nil
-    local ok, noct = pcall(require, "noctalia")
-    if ok and type(noct) == "table" and type(noct.apply_theme) == "function" then
-        noct.apply_theme()
-    end
-    M.apply(false)
+    apply_internal(true, false, true)
 end
 
 function M.set_gaming_bypass(flag)
-    gaming_bypass = (flag == true)
-    M.apply(false, true)
+    local next_flag = (flag == true)
+    if next_flag == gaming_bypass and last_apply_sig ~= nil then
+        return
+    end
+    gaming_bypass = next_flag
+    apply_internal(false, true, true)
 end
 
 function M.set_eco_bypass(flag)
-    eco_bypass = (flag == true)
-    M.apply(false, true)
+    local next_flag = (flag == true)
+    if next_flag == eco_bypass and last_apply_sig ~= nil then
+        return
+    end
+    eco_bypass = next_flag
+    apply_internal(false, true, true)
 end
 
 function M.toggle()
-    if M.is_enabled() then
+    local enabled = not M.is_enabled()
+    if not enabled then
         local f = io.open(DISABLED_FILE, "w")
         if f then
             f:write("1\n")
@@ -648,8 +687,7 @@ function M.toggle()
     else
         os.remove(DISABLED_FILE)
     end
-    M.apply(false)
-    local enabled = M.is_enabled()
+    apply_internal(false, false, true, enabled)
     if enabled then
         hl.exec_cmd("noctalia msg osd-show sparkles 'Liquid Glass: On'")
     else

@@ -14,6 +14,7 @@ local ICON_CACHE_MAX = 128
 local current = nil -- message being parsed
 local RESOLVER = noctalia.pluginDir() .. "/resolve-icon.sh"
 local lastUnreadCsv = nil
+local lastAppsSig = nil
 
 local publish
 
@@ -35,23 +36,25 @@ local function prunePending()
 end
 
 -- appIconPath scans the filesystem synchronously and blows the callback budget, so resolve in a subprocess
-local function resolveIcon(key, candidates, idx)
+local function resolveIcon(key, candidates, idx, skipSyncPublish)
   idx = idx or 1
   local c = candidates[idx]
   if c == nil then
     return
   end
   if c == "" then
-    resolveIcon(key, candidates, idx + 1)
+    resolveIcon(key, candidates, idx + 1, skipSyncPublish)
     return
   end
   local cached = iconCache[c]
   if cached ~= nil then
     if cached then
       appInfo[key].icon = cached
-      publish()
+      if not skipSyncPublish then
+        publish()
+      end
     else
-      resolveIcon(key, candidates, idx + 1)
+      resolveIcon(key, candidates, idx + 1, skipSyncPublish)
     end
     return
   end
@@ -72,7 +75,7 @@ local function resolveIcon(key, candidates, idx)
       appInfo[key].icon = path
       publish()
     else
-      resolveIcon(key, candidates, idx + 1)
+      resolveIcon(key, candidates, idx + 1, false)
     end
   end)
 end
@@ -102,21 +105,34 @@ function publish()
   for _, k in pairs(notifs) do
     counts[k] = (counts[k] or 0) + 1
   end
-  local seen, list, keys = {}, {}, {}
+  local seen, list, keys, sigParts = {}, {}, {}, {}
+  local n = 0
   for _, key in ipairs(order) do
-    if not seen[key] and counts[key] then
+    local c = counts[key]
+    if not seen[key] and c then
       seen[key] = true
-      table.insert(keys, key)
-      table.insert(list, {
+      n += 1
+      local info = appInfo[key]
+      keys[n] = key
+      list[n] = {
         key = key,
-        name = appInfo[key].name,
-        desktopEntry = appInfo[key].desktopEntry,
-        icon = appInfo[key].icon,
-        count = counts[key],
-      })
+        name = info.name,
+        desktopEntry = info.desktopEntry,
+        icon = info.icon,
+        count = c,
+      }
+      sigParts[n] = key
+        .. "\001" .. (info.name or "")
+        .. "\001" .. (info.desktopEntry or "")
+        .. "\001" .. (info.icon or "")
+        .. "\001" .. tostring(c)
     end
   end
-  noctalia.state.set("deskclock.apps", list)
+  local appsSig = table.concat(sigParts, "\002")
+  if appsSig ~= lastAppsSig then
+    lastAppsSig = appsSig
+    noctalia.state.set("deskclock.apps", list)
+  end
   syncHyprUnread(keys)
 end
 
@@ -147,12 +163,13 @@ local function addNotification(id, msg)
   if key == "" then
     key = "unknown"
   end
+  local needIcon = nil
   if appInfo[key] == nil then
     appInfo[key] = {
       name = msg.app ~= "" and msg.app or key,
       desktopEntry = msg.desktopEntry ~= "" and msg.desktopEntry or nil,
     }
-    resolveIcon(key, { msg.desktopEntry, msg.appIcon, msg.app, msg.imagePath })
+    needIcon = { msg.desktopEntry, msg.appIcon, msg.app, msg.imagePath }
   elseif msg.desktopEntry ~= "" and appInfo[key].desktopEntry == nil then
     appInfo[key].desktopEntry = msg.desktopEntry
   end
@@ -164,6 +181,9 @@ local function addNotification(id, msg)
   end
   table.insert(order, key)
   notifs[id] = key
+  if needIcon then
+    resolveIcon(key, needIcon, 1, true)
+  end
   publish()
 end
 
@@ -178,22 +198,23 @@ end
 
 local function onLine(line)
   if string.sub(line, 1, 1) ~= " " then
-    local kind = string.match(line, "^(%a+ ?%a*) time=")
     current = nil
-    if kind == "method call" and string.find(line, "member=Notify", 1, true) then
-      local h = header(line, kind)
-      current = {
-        type = "notify", key = h.sender .. "#" .. h.serial,
-        strings = 0, app = "", appIcon = "", desktopEntry = "", imagePath = "", hintKey = nil,
-      }
-    elseif kind == "method return" then
-      local h = header(line, kind)
+    if string.sub(line, 1, 17) == "method call time=" then
+      if string.find(line, "member=Notify", 1, true) then
+        local h = header(line, "method call")
+        current = {
+          type = "notify", key = (h.sender or "") .. "#" .. (h.serial or ""),
+          strings = 0, app = "", appIcon = "", desktopEntry = "", imagePath = "", hintKey = nil,
+        }
+      end
+    elseif string.sub(line, 1, 19) == "method return time=" then
+      local h = header(line, "method return")
       local key = (h.destination or "") .. "#" .. (h.reply_serial or "")
       if pending[key] then
         current = { type = "reply", msg = pending[key] }
         pending[key] = nil
       end
-    elseif kind == "signal" and string.find(line, "member=NotificationClosed", 1, true) then
+    elseif string.sub(line, 1, 12) == "signal time=" and string.find(line, "member=NotificationClosed", 1, true) then
       current = { type = "closed", values = {} }
     end
     return
@@ -204,33 +225,40 @@ local function onLine(line)
   end
 
   if current.type == "notify" then
-    local top = string.match(line, "^   string \"(.*)\"$")
-    if top then
-      current.strings += 1
-      if current.strings == 1 then
-        current.app = top
-      elseif current.strings == 2 then
-        current.appIcon = top
+    if string.sub(line, 1, 9) == "   int32 " then
+      prunePending()
+      current.ts = noctalia.nowMs()
+      pending[current.key] = current
+      current = nil
+      return
+    end
+    if current.strings < 2 then
+      local top = string.match(line, "^   string \"(.*)\"$")
+      if top then
+        current.strings += 1
+        if current.strings == 1 then
+          current.app = top
+        else
+          current.appIcon = top
+        end
+        return
+      end
+    end
+    if current.hintKey then
+      local value = string.match(line, "variant%s+string \"(.*)\"$")
+      if value then
+        if current.hintKey == "desktop-entry" then
+          current.desktopEntry = value
+        else
+          current.imagePath = value
+        end
+        current.hintKey = nil
+        return
       end
     end
     local hint = string.match(line, "^%s%s%s%s+string \"([%w%-]+)\"$")
     if hint == "desktop-entry" or hint == "image-path" then
       current.hintKey = hint
-    end
-    local value = string.match(line, "variant%s+string \"(.*)\"$")
-    if value and current.hintKey then
-      if current.hintKey == "desktop-entry" then
-        current.desktopEntry = value
-      else
-        current.imagePath = value
-      end
-      current.hintKey = nil
-    end
-    if string.match(line, "^   int32 ") then
-      prunePending()
-      current.ts = noctalia.nowMs()
-      pending[current.key] = current
-      current = nil
     end
   elseif current.type == "reply" then
     local id = string.match(line, "^%s+uint32 (%d+)$")
@@ -260,9 +288,11 @@ noctalia.state.watch("deskclock.cmd", function(value)
     return
   end
   if string.sub(value, 1, 6) == "clear:" then
-    notifs = {}
-    order = {}
-    publish()
+    if next(notifs) ~= nil or #order > 0 then
+      notifs = {}
+      order = {}
+      publish()
+    end
   elseif string.sub(value, 1, 10) == "clear-app:" then
     local rest = string.sub(value, 11)
     local targetKey = string.match(rest, "^(.*):%d+$") or rest
@@ -275,9 +305,11 @@ function onIpc(event, payload)
   if event == "dump" then
     noctalia.log("unread apps: " .. (noctalia.json.encode(noctalia.state.get("deskclock.apps") or {}) or "?"))
   elseif event == "clear" then
-    notifs = {}
-    order = {}
-    publish()
+    if next(notifs) ~= nil or #order > 0 then
+      notifs = {}
+      order = {}
+      publish()
+    end
   elseif type(event) == "string" and string.sub(event, 1, 10) == "clear-app:" then
     clearApp(string.sub(event, 11))
   elseif event == "clear-app" and type(payload) == "string" then

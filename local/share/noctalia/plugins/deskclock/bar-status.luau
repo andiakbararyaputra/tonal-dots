@@ -8,7 +8,7 @@ local IDLE_POLL_MS = 3600000
 local POMO_POLL_MS = 1000
 local DEFAULT_POMO_MINS = 25
 local IPC_DEBOUNCE_MS = 250
-local lastIntervalMs = nil
+local setIntervalOnce = common.makeIntervalSetter()
 
 local function getState()
   local s = noctalia.state.get("deskclock.status")
@@ -25,23 +25,14 @@ local function getPomo()
   return type(p) == "table" and p or {}
 end
 
+local curStatus = getState()
+local curBadges = getBadges()
+local curPomo = getPomo()
+local lastVisible = nil
+local lastSig = nil
+
 local function isPomoRunning(p)
   return p.active == true and p.paused ~= true
-end
-
-local function setIntervalOnce(ms)
-  if lastIntervalMs ~= ms then
-    lastIntervalMs = ms
-    noctalia.setUpdateInterval(ms)
-  end
-end
-
-local function syncPomoInterval()
-  if isPomoRunning(getPomo()) then
-    setIntervalOnce(POMO_POLL_MS)
-  else
-    setIntervalOnce(IDLE_POLL_MS)
-  end
 end
 
 local function setPomo(nextPomo)
@@ -142,41 +133,78 @@ local function resetPomo()
 end
 
 local function render()
-  local s = getState()
-  local b = getBadges()
-  local p = getPomo()
-  syncPomoInterval()
+  local s = curStatus
+  local b = curBadges
+  local p = curPomo
+  setIntervalOnce(isPomoRunning(p) and POMO_POLL_MS or IDLE_POLL_MS)
+
+  local gaming = s.gaming == true
+  local dnd = s.dnd == true
+  local caffeine = s.caffeine == true
+  local eco = s.eco == true
+  local lowhz = s.lowhz == true
+  local power = s.power
+  local pomoActive = p.active == true
+  local pomoPaused = p.paused == true
+  local pomoRem = pomoActive and math.max(0, math.floor(tonumber(p.remainingSec) or 0)) or 0
+  local pip = b.pip == true
+  local scratch = tonumber(b.scratch) or 0
+  local powerTag = (power == "performance" and "P") or (power == "power-saver" and "S") or "B"
+
+  if not (gaming or dnd or caffeine or eco or lowhz or powerTag ~= "B" or pomoActive or pip or scratch > 0) then
+    if lastVisible ~= false then
+      lastVisible = false
+      lastSig = "hidden"
+      barWidget.setVisible(false)
+    end
+    return
+  end
+
+  local sig = (gaming and "1" or "0")
+    .. (dnd and "1" or "0")
+    .. (caffeine and "1" or "0")
+    .. (eco and "1" or "0")
+    .. (lowhz and "1" or "0")
+    .. powerTag
+    .. (pomoActive and (pomoPaused and "P" or "R") or "0")
+    .. ":" .. tostring(pomoRem)
+    .. "|" .. (pip and "1" or "0")
+    .. "|" .. tostring(scratch)
+  if lastVisible == true and sig == lastSig then
+    return
+  end
+  lastSig = sig
 
   local modeItems = {}
 
-  if s.gaming == true then
+  if gaming then
     table.insert(modeItems, ui.glyph({ name = "device-gamepad-2", size = 15, color = "primary" }))
   end
-  if s.dnd == true then
+  if dnd then
     table.insert(modeItems, ui.glyph({ name = "bell-off", size = 15, color = "error" }))
   end
-  if s.caffeine == true then
+  if caffeine then
     table.insert(modeItems, ui.glyph({ name = "coffee", size = 15, color = "tertiary" }))
   end
-  if s.eco == true then
+  if eco then
     table.insert(modeItems, ui.row({ gap = 4, align = "center" }, {
       ui.glyph({ name = "leaf", size = 14, color = "secondary" }),
       ui.label({
-        text = s.lowhz == true and "Eco · 48Hz" or "Eco",
+        text = lowhz and "Eco · 48Hz" or "Eco",
         fontSize = 11,
         fontWeight = "semibold",
         color = "secondary",
       }),
     }))
-  elseif s.lowhz == true then
+  elseif lowhz then
     table.insert(modeItems, ui.row({ gap = 4, align = "center" }, {
       ui.glyph({ name = "leaf", size = 14, color = "secondary" }),
       ui.label({ text = "48Hz", fontSize = 11, fontWeight = "semibold", color = "secondary" }),
     }))
   end
-  if s.power == "performance" then
+  if powerTag == "P" then
     table.insert(modeItems, ui.glyph({ name = "flame", size = 15, color = "error" }))
-  elseif s.power == "power-saver" then
+  elseif powerTag == "S" then
     table.insert(modeItems, ui.glyph({ name = "battery-eco", size = 15, color = "secondary" }))
   end
 
@@ -185,14 +213,13 @@ local function render()
     table.insert(groups, ui.row({ gap = 8, align = "center", onClick = "onQuickHubClicked" }, modeItems))
   end
 
-  if p.active == true then
-    local paused = p.paused == true
-    local color = paused and "on_surface/0.55" or "primary"
-    local glyph = paused and "player-pause" or "clock"
+  if pomoActive then
+    local color = pomoPaused and "on_surface/0.55" or "primary"
+    local glyph = pomoPaused and "player-pause" or "clock"
     table.insert(groups, ui.row({ gap = 5, align = "center", onClick = "onPomoClicked" }, {
       ui.glyph({ name = glyph, size = 14, color = color }),
       ui.label({
-        text = common.formatDuration(p.remainingSec),
+        text = common.formatDuration(pomoRem),
         fontSize = 11,
         fontWeight = "semibold",
         fontFamily = "JetBrainsMono Nerd Font Propo",
@@ -201,34 +228,31 @@ local function render()
     }))
   end
 
-  if b.pip == true then
+  if pip then
     table.insert(groups, ui.row({ gap = 4, align = "center", onClick = "onPipClicked" }, {
       ui.glyph({ name = "picture-in-picture", size = 15, color = "primary" }),
     }))
   end
 
-  local scratch = tonumber(b.scratch) or 0
   if scratch > 0 then
     local scratchChildren = {
       ui.glyph({ name = "stack-2", size = 15, color = "secondary" }),
     }
     if scratch > 1 then
-      table.insert(scratchChildren, ui.label({
+      scratchChildren[2] = ui.label({
         text = tostring(scratch),
         fontSize = 11,
         fontWeight = "semibold",
         color = "secondary",
-      }))
+      })
     end
     table.insert(groups, ui.row({ gap = 4, align = "center", onClick = "onScratchpadClicked" }, scratchChildren))
   end
 
-  if #groups == 0 then
-    barWidget.setVisible(false)
-    return
+  if lastVisible ~= true then
+    lastVisible = true
+    barWidget.setVisible(true)
   end
-
-  barWidget.setVisible(true)
   barWidget.render(ui.row({ gap = 10, align = "center" }, groups))
 end
 
@@ -401,15 +425,18 @@ function onScratchpadClicked()
   noctalia.runAsync({ "hyprctl", "dispatch", "togglespecialworkspace" })
 end
 
-noctalia.state.watch("deskclock.status", function()
+noctalia.state.watch("deskclock.status", function(value)
+  curStatus = type(value) == "table" and value or {}
   render()
 end)
 
-noctalia.state.watch("deskclock.badges", function()
+noctalia.state.watch("deskclock.badges", function(value)
+  curBadges = type(value) == "table" and value or {}
   render()
 end)
 
-noctalia.state.watch("deskclock.pomo", function()
+noctalia.state.watch("deskclock.pomo", function(value)
+  curPomo = type(value) == "table" and value or {}
   render()
 end)
 

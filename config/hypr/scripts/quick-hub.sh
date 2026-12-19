@@ -65,6 +65,42 @@ osd() {
     noctalia msg osd-show "$1" "$2" >/dev/null 2>&1 || true
 }
 
+read_all() {
+    REPLY=""
+    if [[ -r "$1" ]]; then
+        IFS= read -r -d '' REPLY < "$1" || true
+    fi
+    return 0
+}
+
+read_trimmed() {
+    read_all "$1"
+    REPLY="${REPLY//[[:space:]]/}"
+}
+
+get_power_profile() {
+    local out=""
+    REPLY=""
+    if command -v busctl >/dev/null 2>&1; then
+        out="$(busctl get-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles ActiveProfile 2>/dev/null || true)"
+        if [[ "$out" =~ ^s[[:space:]]+\"([^\"]+)\" ]]; then
+            REPLY="${BASH_REMATCH[1]}"
+            return 0
+        fi
+        out="$(busctl get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile 2>/dev/null || true)"
+        if [[ "$out" =~ ^s[[:space:]]+\"([^\"]+)\" ]]; then
+            REPLY="${BASH_REMATCH[1]}"
+            return 0
+        fi
+    fi
+    if command -v powerprofilesctl >/dev/null 2>&1; then
+        out="$(powerprofilesctl get 2>/dev/null || true)"
+        out="${out//[[:space:]]/}"
+        [[ -n "$out" ]] && REPLY="$out"
+    fi
+    return 0
+}
+
 toggle_caffeine() {
     if [[ -f "$caffeine_file" ]]; then
         rm -f "$caffeine_file"
@@ -83,12 +119,14 @@ toggle_dnd() {
 
 battery_summary() {
     local bat cap="" status="" power_now="" w_str="" tag=""
+    REPLY="AC"
     for bat in /sys/class/power_supply/BAT*; do
         [[ -d "$bat" ]] || continue
-        [[ -r "$bat/capacity" ]] && cap="$(<"$bat/capacity")"
-        [[ -r "$bat/status" ]] && status="$(<"$bat/status")"
+        cap=""; status=""; power_now=""; w_str=""; tag=""
+        [[ -r "$bat/capacity" ]] && { IFS= read -r cap < "$bat/capacity" || true; }
+        [[ -r "$bat/status" ]] && { IFS= read -r status < "$bat/status" || true; }
         if [[ -r "$bat/power_now" ]]; then
-            power_now="$(<"$bat/power_now")"
+            IFS= read -r power_now < "$bat/power_now" || true
             if [[ "$power_now" =~ ^[0-9]+$ ]] && (( power_now > 0 )); then
                 w_str=" $(( power_now / 1000000 )).$(( (power_now % 1000000) / 100000 ))W"
             fi
@@ -98,31 +136,30 @@ battery_summary() {
             Full) tag=" =" ;;
         esac
         if [[ -n "$cap" ]]; then
-            printf '%s%%%s%s\n' "$cap" "$tag" "$w_str"
+            REPLY="${cap}%${tag}${w_str}"
             return 0
         fi
     done
-    printf 'AC\n'
 }
 
 edp_refresh_label() {
-    local hz
-    hz="$(hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.name == "eDP-1") | (.refreshRate | round | tostring) + "Hz"' 2>/dev/null | head -n1 || true)"
+    local hz=""
+    hz="$(hyprctl monitors -j 2>/dev/null | jq -r 'first(.[] | select(.name == "eDP-1") | (.refreshRate | round | tostring) + "Hz") // empty' 2>/dev/null || true)"
     printf '%s\n' "${hz:-off}"
 }
 
 toggle_refresh_rate() {
     command -v jq >/dev/null || exit 0
-    local info hz scale target label
-    info="$(hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.name == "eDP-1") | "\(.refreshRate) \(.scale)"' 2>/dev/null | head -n1 || true)"
+    local info is_low scale target label
+    info="$(hyprctl monitors -j 2>/dev/null | jq -r 'first(.[] | select(.name == "eDP-1") | "\(if .refreshRate < 54 then 1 else 0 end) \(.scale)") // empty' 2>/dev/null || true)"
     [[ -n "$info" ]] || {
         noctalia msg notification-show "Display" "eDP-1 is not active" >/dev/null 2>&1 || true
         exit 0
     }
-    hz="${info%% *}"
+    is_low="${info%% *}"
     scale="${info#* }"
     scale="${scale:-1.5}"
-    if awk "BEGIN { exit !($hz < 54) }" 2>/dev/null; then
+    if [[ "$is_low" == "1" ]]; then
         target="1920x1080@60.02"
         label="60Hz"
     else
@@ -136,21 +173,25 @@ toggle_refresh_rate() {
 
 switch_monitor_layout() {
     command -v jq >/dev/null || exit 0
-    local edp ext menu choice
-    edp="$(hyprctl monitors all -j 2>/dev/null | jq -r '[.[] | select(.name | startswith("eDP")) | .name][0] // "eDP-1"' 2>/dev/null || echo "eDP-1")"
-    ext="$(hyprctl monitors all -j 2>/dev/null | jq -r '[.[] | select(.name | startswith("eDP") | not) | .name][0] // ""' 2>/dev/null || true)"
+    local edp="" ext="" parsed="" menu="" choice=""
+    parsed="$(hyprctl monitors all -j 2>/dev/null | jq -r '([.[] | select(.name | startswith("eDP")) | .name][0] // "eDP-1"), ([.[] | select(.name | startswith("eDP") | not) | .name][0] // "")' 2>/dev/null || true)"
+    {
+        IFS= read -r edp || true
+        IFS= read -r ext || true
+    } <<< "$parsed"
+    [[ -n "$edp" ]] || edp="eDP-1"
 
     if [[ -n "$ext" ]]; then
-        menu=$(printf '%s\n' \
+        printf -v menu '%s\n%s\n%s\n%s\n%s' \
             "${ICO_MONITOR}  Laptop Only ($edp)" \
             "${ICO_MONITOR}  External Only ($ext)" \
             "${ICO_EXTEND}  Extend — External Right ($ext)" \
             "${ICO_MIRROR}  Mirror — $ext Mirrors $edp" \
-            "${ICO_SYNC}  Auto / Reset Monitors")
+            "${ICO_SYNC}  Auto / Reset Monitors"
     else
-        menu=$(printf '%s\n' \
+        printf -v menu '%s\n%s' \
             "${ICO_MONITOR}  Laptop Only ($edp)" \
-            "${ICO_SYNC}  Auto / Reset Monitors")
+            "${ICO_SYNC}  Auto / Reset Monitors"
     fi
 
     choice="$(printf '%s\n' "$menu" | noctalia dmenu -p "Monitor Layout" || true)"
@@ -158,20 +199,20 @@ switch_monitor_layout() {
 
     case "$choice" in
         *"Laptop Only "*)
-            hyprctl keyword monitor "${edp},preferred,auto,auto" >/dev/null 2>&1
-            [[ -n "$ext" ]] && hyprctl keyword monitor "${ext},disable" >/dev/null 2>&1 || true
+            if [[ -n "$ext" ]]; then
+                hyprctl --batch "keyword monitor ${edp},preferred,auto,auto ; keyword monitor ${ext},disable" >/dev/null 2>&1 || true
+            else
+                hyprctl keyword monitor "${edp},preferred,auto,auto" >/dev/null 2>&1 || true
+            fi
             ;;
         *"External Only "*)
-            hyprctl keyword monitor "${ext},preferred,auto,auto" >/dev/null 2>&1
-            hyprctl keyword monitor "${edp},disable" >/dev/null 2>&1
+            hyprctl --batch "keyword monitor ${ext},preferred,auto,auto ; keyword monitor ${edp},disable" >/dev/null 2>&1 || true
             ;;
         *"Extend "*)
-            hyprctl keyword monitor "${edp},preferred,0x0,auto" >/dev/null 2>&1
-            hyprctl keyword monitor "${ext},preferred,auto-right,auto" >/dev/null 2>&1
+            hyprctl --batch "keyword monitor ${edp},preferred,0x0,auto ; keyword monitor ${ext},preferred,auto-right,auto" >/dev/null 2>&1 || true
             ;;
         *"Mirror "*)
-            hyprctl keyword monitor "${edp},preferred,0x0,auto" >/dev/null 2>&1
-            hyprctl keyword monitor "${ext},preferred,auto,auto,mirror,${edp}" >/dev/null 2>&1
+            hyprctl --batch "keyword monitor ${edp},preferred,0x0,auto ; keyword monitor ${ext},preferred,auto,auto,mirror,${edp}" >/dev/null 2>&1 || true
             ;;
         *"Auto / Reset Monitors"*)
             hyprctl reload >/dev/null 2>&1
@@ -402,11 +443,11 @@ run_screen_ocr() {
 stream_status_label() {
     local idx="$1"
     pactl -f json list sink-inputs 2>/dev/null | jq -r --argjson i "$idx" '
-        .[] | select(.index == $i) |
+        first(.[] | select(.index == $i) |
         ([.volume[]? | .value_percent // "0%" | rtrimstr("%") | tonumber] |
             if length > 0 then (add / length | round) else 0 end) as $pct |
-        if .mute then "Muted" else "\($pct)%" end
-    ' 2>/dev/null | head -n1 || true
+        if .mute then "Muted" else "\($pct)%" end) // empty
+    ' 2>/dev/null || true
 }
 
 app_volume_mixer() {
@@ -490,10 +531,10 @@ toggle_focus_bar() {
 
 look_preset_label() {
     case "$1" in
-        editorial) printf 'Editorial Air' ;;
-        zen)       printf 'Focus Zen' ;;
-        ink)       printf 'Minimal Ink' ;;
-        *)         printf 'Liquid Crystal' ;;
+        editorial) REPLY='Editorial Air' ;;
+        zen)       REPLY='Focus Zen' ;;
+        ink)       REPLY='Minimal Ink' ;;
+        *)         REPLY='Liquid Crystal' ;;
     esac
 }
 
@@ -521,7 +562,8 @@ switch_look_preset() {
 
     local preset_ids=("crystal" "editorial" "zen" "ink")
     for id in "${preset_ids[@]}"; do
-        label="$(look_preset_label "$id")"
+        look_preset_label "$id"
+        label="$REPLY"
         mark="   "
         [[ "$cur_id" == "$id" ]] && mark="${ICO_CHECK}  "
         menu+="${mark}${label}"$'\n'
@@ -558,8 +600,44 @@ toggle_dock() {
 }
 
 dock_pinned_list() {
-    local raw
+    local raw="" s="" inner="" rest="" item="" ok=1
+    local -a items=()
+    local re_sq="^'([^']*)'[[:space:]]*(,[[:space:]]*(.*)|)$"
+    local re_dq='^"([^"]*)"[[:space:]]*(,[[:space:]]*(.*)|)$'
     raw="$(noctalia msg config-get dock.pinned 2>/dev/null || echo "[]")"
+    s="${raw#"${raw%%[![:space:]]*}"}"
+    s="${s%"${s##*[![:space:]]}"}"
+    [[ -n "$s" ]] || return 0
+
+    if [[ "$s" == \[*\] ]]; then
+        inner="${s:1:${#s}-2}"
+        if [[ "$inner" != *\\* && "$inner" != *$'\n'* ]]; then
+            rest="${inner#"${inner%%[![:space:]]*}"}"
+            rest="${rest%"${rest##*[![:space:]]}"}"
+            while [[ -n "$rest" ]]; do
+                rest="${rest#"${rest%%[![:space:]]*}"}"
+                [[ -z "$rest" ]] && break
+                if [[ "$rest" =~ $re_sq ]]; then
+                    item="${BASH_REMATCH[1]}"
+                    rest="${BASH_REMATCH[3]}"
+                elif [[ "$rest" =~ $re_dq ]]; then
+                    item="${BASH_REMATCH[1]}"
+                    rest="${BASH_REMATCH[3]}"
+                else
+                    ok=0
+                    break
+                fi
+                item="${item#"${item%%[![:space:]]*}"}"
+                item="${item%"${item##*[![:space:]]}"}"
+                [[ -n "$item" ]] && items+=("$item")
+            done
+            if (( ok == 1 )); then
+                (( ${#items[@]} )) && printf '%s\n' "${items[@]}"
+                return 0
+            fi
+        fi
+    fi
+
     python3 - "$raw" <<'PY'
 import sys, tomllib
 
@@ -579,8 +657,25 @@ PY
 }
 
 dock_set_pinned() {
-    local toml_arr err=""
-    toml_arr="$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "$@")"
+    local toml_arr="[" err="" arg="" first=1 simple=1
+    for arg in "$@"; do
+        if [[ "$arg" == *[[:cntrl:]]* ]]; then
+            simple=0
+            break
+        fi
+        arg="${arg//\\/\\\\}"
+        arg="${arg//\"/\\\"}"
+        if (( first == 1 )); then
+            first=0
+            toml_arr+="\"${arg}\""
+        else
+            toml_arr+=", \"${arg}\""
+        fi
+    done
+    toml_arr+="]"
+    if (( simple == 0 )); then
+        toml_arr="$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "$@")"
+    fi
     if ! err="$(noctalia msg config-set dock.pinned "$toml_arr" 2>&1)"; then
         noctalia msg notification-show "Dock" "Failed to update pinned apps: ${err:-config-set error}" >/dev/null 2>&1 || true
         return 1
@@ -609,19 +704,64 @@ dirs = [
     "/var/lib/flatpak/exports/share/applications",
 ]
 
+def read_desktop_name(path: str) -> str:
+    in_main = False
+    app_type = ""
+    name = ""
+    no_display = False
+    hidden = False
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+            for line in fh:
+                s = line.strip()
+                if not s or s[0] == "#":
+                    continue
+                if s[0] == "[" and s[-1] == "]":
+                    if in_main:
+                        break
+                    in_main = (s == "[Desktop Entry]")
+                    continue
+                if not in_main or "=" not in s:
+                    continue
+                k, v = s.split("=", 1)
+                k = k.strip()
+                v = v.strip()
+                if k == "Type":
+                    app_type = v
+                elif k == "Name":
+                    name = v
+                elif k == "NoDisplay":
+                    no_display = (v.lower() == "true")
+                elif k == "Hidden":
+                    hidden = (v.lower() == "true")
+    except OSError:
+        return ""
+    if app_type != "Application" or no_display or hidden or not name:
+        return ""
+    return name
+
+if mode == "resolve":
+    for app_id in pinned:
+        resolved = ""
+        for d in dirs:
+            path = os.path.join(d, app_id + ".desktop")
+            if os.path.isfile(path):
+                resolved = read_desktop_name(path)
+                break
+        print(f"{resolved or app_id}\t{app_id}")
+    sys.exit(0)
+
 apps: dict[str, str] = {}
 seen_ids: set[str] = set()
 
 for d in dirs:
-    if not os.path.isdir(d):
-        continue
     try:
-        entries = sorted(os.listdir(d))
+        it = os.scandir(d)
     except OSError:
         continue
+    with it:
+        entries = sorted(e.name for e in it if e.name.endswith(".desktop"))
     for fname in entries:
-        if not fname.endswith(".desktop"):
-            continue
         app_id = fname[:-8]
         if not app_id or app_id in seen_ids:
             continue
@@ -629,46 +769,14 @@ for d in dirs:
         if not os.path.isfile(path):
             continue
         seen_ids.add(app_id)
-        in_main = False
-        app_type = ""
-        name = ""
-        no_display = False
-        hidden = False
-        try:
-            with open(path, "r", encoding="utf-8", errors="ignore") as fh:
-                for line in fh:
-                    s = line.strip()
-                    if not s or s.startswith("#"):
-                        continue
-                    if s.startswith("[") and s.endswith("]"):
-                        if in_main:
-                            break
-                        in_main = (s == "[Desktop Entry]")
-                        continue
-                    if not in_main or "=" not in s:
-                        continue
-                    k, v = s.split("=", 1)
-                    k = k.strip()
-                    v = v.strip()
-                    if k == "Type":
-                        app_type = v
-                    elif k == "Name":
-                        name = v
-                    elif k == "NoDisplay":
-                        no_display = (v.lower() == "true")
-                    elif k == "Hidden":
-                        hidden = (v.lower() == "true")
-        except OSError:
+        if app_id in pinned_set:
             continue
-        if app_type != "Application" or no_display or hidden or not name:
-            continue
-        apps[app_id] = name
+        name = read_desktop_name(path)
+        if name:
+            apps[app_id] = name
 
-if mode == "resolve":
-    for app_id in pinned:
-        print(f"{apps.get(app_id, app_id)}\t{app_id}")
-elif mode == "available":
-    avail = [(name, app_id) for app_id, name in apps.items() if app_id not in pinned_set]
+if mode == "available":
+    avail = [(name, app_id) for app_id, name in apps.items()]
     avail.sort(key=lambda pair: (pair[0].lower(), pair[1].lower()))
     for name, app_id in avail:
         print(f"{name}\t{app_id}")
@@ -859,12 +967,13 @@ format_keybinds() {
     [[ -r "$cache_sum" ]] && cached_hash="$(<"$cache_sum")"
 
     if [[ -n "$hash" && "$hash" == "$cached_hash" && -s "$cache_txt" ]]; then
-        printf '%s\n' "$(<"$cache_txt")"
+        read_all "$cache_txt"
+        printf '%s' "$REPLY"
         return 0
     fi
 
     mkdir -p "$cache_home"
-    python3 - <(printf '%s' "$raw_json") > "${cache_txt}.tmp" <<'PY'
+    python3 -c '
 import json
 import re
 import sys
@@ -970,8 +1079,7 @@ def category_rank(cat: str) -> int:
     return CAT_RANK.get(cat, len(CATEGORIES))
 
 
-with open(sys.argv[1], "r", encoding="utf-8") as fh:
-    binds = json.loads(fh.read() or "[]")
+binds = json.loads(sys.stdin.read().strip() or "[]")
 
 digit_groups: dict[tuple[str, int, str], set[str]] = {}
 for b in binds:
@@ -1014,11 +1122,12 @@ for idx, b in enumerate(binds):
 
 entries.sort(key=lambda item: (item[0], item[1]))
 print("\n".join(line for _, _, line in entries))
-PY
+' <<< "$raw_json" > "${cache_txt}.tmp"
 
     mv -f "${cache_txt}.tmp" "$cache_txt"
     printf '%s\n' "$hash" > "${cache_sum}.tmp" && mv -f "${cache_sum}.tmp" "$cache_sum"
-    printf '%s\n' "$(<"$cache_txt")"
+    read_all "$cache_txt"
+    printf '%s' "$REPLY"
 }
 
 show_keybinds() {
@@ -1089,35 +1198,48 @@ if [[ -r "$cached_status_file" ]]; then
 fi
 
 # Only fall back to live probes for fields missing from the cached payload.
-[[ -z "$power_profile" ]] && (powerprofilesctl get 2>/dev/null || echo unknown) > "$tmp_dir/power" &
-[[ -z "$edp_hz" ]] && edp_refresh_label > "$tmp_dir/edp_hz" &
-[[ -z "$dnd_status" ]] && (noctalia msg notification-dnd-status 2>/dev/null || echo off) > "$tmp_dir/dnd" &
-
-# Uncached live fields probed in parallel.
-(noctalia msg theme-mode-get 2>/dev/null || echo dark) > "$tmp_dir/theme" &
-(noctalia msg wifi-status 2>/dev/null || echo unknown) > "$tmp_dir/wifi" &
-(noctalia msg bluetooth-status 2>/dev/null || echo unknown) > "$tmp_dir/bt" &
-(noctalia msg config-get nightlight.force 2>/dev/null || echo false) > "$tmp_dir/nightlight" &
-(noctalia msg color-scheme-get 2>/dev/null || echo "wallpaper m3-tonal-spot") > "$tmp_dir/scheme" &
-(noctalia msg status 2>/dev/null || echo '{"barVisible":true}') > "$tmp_dir/status" &
-(noctalia msg config-get dock.enabled 2>/dev/null || echo false) > "$tmp_dir/dock" &
-wait
-
-[[ -z "$power_profile" && -r "$tmp_dir/power" ]] && power_profile="$(<"$tmp_dir/power")"
-[[ -z "$edp_hz" && -r "$tmp_dir/edp_hz" ]] && edp_hz="$(<"$tmp_dir/edp_hz")"
-if [[ -z "$dnd_status" && -r "$tmp_dir/dnd" ]]; then
-    dnd_status="$(<"$tmp_dir/dnd")"
-    dnd_status="${dnd_status//[[:space:]]/}"
+if [[ -z "$power_profile" ]]; then
+    { get_power_profile; printf '%s' "${REPLY:-unknown}" > "$tmp_dir/power"; } &
+fi
+if [[ -z "$edp_hz" ]]; then
+    edp_refresh_label > "$tmp_dir/edp_hz" &
+fi
+if [[ -z "$dnd_status" ]]; then
+    noctalia msg notification-dnd-status > "$tmp_dir/dnd" 2>/dev/null &
 fi
 
-bat_info="$(battery_summary)"
-theme_mode="$(<"$tmp_dir/theme")"; theme_mode="${theme_mode//[[:space:]]/}"
-wifi_status="$(<"$tmp_dir/wifi")"; wifi_status="${wifi_status//[[:space:]]/}"
-bt_status="$(<"$tmp_dir/bt")"; bt_status="${bt_status//[[:space:]]/}"
-nightlight_raw="$(<"$tmp_dir/nightlight")"; nightlight_raw="${nightlight_raw//[[:space:]]/}"
-scheme_raw="$(<"$tmp_dir/scheme")"
-status_raw="$(<"$tmp_dir/status")"
-dock_raw="$(<"$tmp_dir/dock")"; dock_raw="${dock_raw//[[:space:]]/}"
+# Uncached live fields probed in parallel without extra subshell wrappers.
+noctalia msg theme-mode-get > "$tmp_dir/theme" 2>/dev/null &
+noctalia msg wifi-status > "$tmp_dir/wifi" 2>/dev/null &
+noctalia msg bluetooth-status > "$tmp_dir/bt" 2>/dev/null &
+noctalia msg config-get nightlight.force > "$tmp_dir/nightlight" 2>/dev/null &
+noctalia msg color-scheme-get > "$tmp_dir/scheme" 2>/dev/null &
+noctalia msg status > "$tmp_dir/status" 2>/dev/null &
+noctalia msg config-get dock.enabled > "$tmp_dir/dock" 2>/dev/null &
+wait
+
+if [[ -z "$power_profile" ]]; then
+    read_trimmed "$tmp_dir/power"
+    power_profile="${REPLY:-unknown}"
+fi
+if [[ -z "$edp_hz" ]]; then
+    read_trimmed "$tmp_dir/edp_hz"
+    edp_hz="${REPLY:-off}"
+fi
+if [[ -z "$dnd_status" ]]; then
+    read_trimmed "$tmp_dir/dnd"
+    dnd_status="${REPLY:-off}"
+fi
+
+battery_summary
+bat_info="$REPLY"
+read_trimmed "$tmp_dir/theme";      theme_mode="${REPLY:-dark}"
+read_trimmed "$tmp_dir/wifi";       wifi_status="${REPLY:-unknown}"
+read_trimmed "$tmp_dir/bt";         bt_status="${REPLY:-unknown}"
+read_trimmed "$tmp_dir/nightlight"; nightlight_raw="${REPLY:-false}"
+read_all "$tmp_dir/scheme";         scheme_raw="${REPLY%$'\n'}"; scheme_raw="${scheme_raw:-wallpaper m3-tonal-spot}"
+read_all "$tmp_dir/status";         status_raw="${REPLY:-{\"barVisible\":true\}}"
+read_trimmed "$tmp_dir/dock";       dock_raw="${REPLY:-false}"
 
 dock_enabled="false"
 dock_status="off"

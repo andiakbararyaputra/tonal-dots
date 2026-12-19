@@ -21,14 +21,28 @@ if ! region="$(slurp 2>/dev/null)" || [[ -z "$region" ]]; then
 fi
 
 lang="eng"
-if tesseract --list-langs 2>/dev/null | grep -qx 'ind'; then
+langs="$(tesseract --list-langs 2>/dev/null || true)"
+if [[ $'\n'"$langs"$'\n' == *$'\nind\n'* ]]; then
     lang="eng+ind"
 fi
 
 raw="$(grim -g "$region" - 2>/dev/null | tesseract stdin stdout -l "$lang" --psm 6 2>/dev/null || true)"
 
 # Strip trailing whitespace/blank lines while preserving internal line breaks.
-text="$(printf '%s' "$raw" | sed -e 's/[[:space:]]*$//' | awk '{ lines[NR]=$0; if ($0 != "") last=NR } END { for (i=1; i<=last; i++) print lines[i] }')"
+text=""
+if [[ -n "$raw" ]]; then
+    lines=()
+    last_nonempty=0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%"${line##*[![:space:]]}"}"
+        lines+=("$line")
+        [[ -n "$line" ]] && last_nonempty=${#lines[@]}
+    done <<< "$raw"
+    for (( i = 0; i < last_nonempty; i++ )); do
+        (( i > 0 )) && text+=$'\n'
+        text+="${lines[$i]}"
+    done
+fi
 
 if [[ -z "$text" ]]; then
     osd "OCR: No text found"
@@ -37,8 +51,10 @@ fi
 
 printf '%s' "$text" | wl-copy
 
-words="$(printf '%s\n' "$text" | wc -w | tr -d ' ')"
-chars="$(printf '%s' "$text" | wc -m | tr -d ' ')"
+word_arr=()
+IFS=$' \t\n\r\f\v' read -r -d '' -a word_arr <<< "$text" || true
+words=${#word_arr[@]}
+chars=${#text}
 word_label="words"
 [[ "$words" == "1" ]] && word_label="word"
 

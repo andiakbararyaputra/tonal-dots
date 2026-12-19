@@ -1,6 +1,7 @@
 local mainMod = "SUPER"
 local noctCall = "noctalia msg "
 local launchPrefix = "uwsm app -- " -- if you are not using UWSM, make this empty (e.g. "")
+local homeDir = os.getenv("HOME") or ""
 
 local function app_name(cmd)
     return (cmd or ""):match("^%S+") or ""
@@ -12,7 +13,7 @@ end
 
 -- Window manipulation
 hl.bind(mainMod .. " + Escape",      hl.dsp.exec_cmd("hyprctl kill"), { desc = "[Window] Force-kill window (click to select)" })
-hl.bind(mainMod .. " + Q",           function() require("config.autopip").close_active() end, { desc = "[Window] Close active window (or exit PiP)" })
+hl.bind(mainMod .. " + Q",           function() (package.loaded["config.autopip"] or require("config.autopip")).close_active() end, { desc = "[Window] Close active window (or exit PiP)" })
 hl.bind(mainMod .. " + ALT + Space", hl.dsp.window.float({ action = "toggle" }), { desc = "[Window] Toggle floating" })
 hl.bind(mainMod .. " + D",           hl.dsp.window.fullscreen({ mode = 1 }), { desc = "[Window] Maximize window (keeps bar)" })
 hl.bind(mainMod .. " + F",           hl.dsp.window.fullscreen(), { desc = "[Window] Toggle fullscreen" })
@@ -86,12 +87,9 @@ hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { desc = "[Window] Re
 -- Zoom
 local function zoomfunction(value)
     local zoomvalue = hl.get_config("cursor:zoom_factor")
-    if (zoomvalue + value) > 3.0 then
-        hl.config({ cursor = { zoom_factor = 3.0 } })
-    elseif (zoomvalue + value) < 1.0 then
-        hl.config({ cursor = { zoom_factor = 1.0 } })
-    else
-        hl.config({ cursor = { zoom_factor = zoomvalue + value } })
+    local next_val = math.max(1.0, math.min(3.0, zoomvalue + value))
+    if next_val ~= zoomvalue then
+        hl.config({ cursor = { zoom_factor = next_val } })
     end
 end
 hl.bind(mainMod .. " + Minus", function() zoomfunction(-0.3) end, { repeating = true, desc = "[Zoom] Zoom out screen" })
@@ -119,8 +117,8 @@ hl.bind(mainMod .. " + Space",      hl.dsp.exec_cmd(noctCall .. "panel-toggle la
 hl.bind(mainMod .. " + period",     hl.dsp.exec_cmd(noctCall .. "panel-toggle launcher /emo"), { desc = "[Launch] Open emoji picker" })
 hl.bind(mainMod .. " + L",          hl.dsp.exec_cmd(noctCall .. "session lock"), { desc = "[Session] Lock screen" })
 hl.bind(mainMod .. " + ALT + C",    hl.dsp.exec_cmd(noctCall .. "panel-toggle session"), { desc = "[Session] Open power / session menu" })
-hl.bind(mainMod .. " + O",          hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/quick-hub.sh"), { desc = "[Shell] Open Quick Hub (toggles, audio, cheatsheet)" })
-hl.bind(mainMod .. " + slash",      hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/quick-hub.sh --keybinds"), { desc = "[Shell] Open keybind cheatsheet" })
+hl.bind(mainMod .. " + O",          hl.dsp.exec_cmd(homeDir .. "/.config/hypr/scripts/quick-hub.sh"), { desc = "[Shell] Open Quick Hub (toggles, audio, cheatsheet)" })
+hl.bind(mainMod .. " + slash",      hl.dsp.exec_cmd(homeDir .. "/.config/hypr/scripts/quick-hub.sh --keybinds"), { desc = "[Shell] Open keybind cheatsheet" })
 
 ---------------------------
 ---- HARDWARE CONTROLS ----
@@ -152,12 +150,12 @@ hl.bind("Print",                       hl.dsp.exec_cmd(noctCall .. "screenshot-r
 hl.bind(mainMod .. " + Print",         hl.dsp.exec_cmd(noctCall .. "screenshot-fullscreen"), { desc = "[Capture] Screenshot fullscreen (opens in Satty)" })
 hl.bind(mainMod .. " + ALT + Print",   hl.dsp.exec_cmd(noctCall .. "screenshot-window"), { desc = "[Capture] Screenshot active window (opens in Satty)" })
 hl.bind(mainMod .. " + SHIFT + Print", hl.dsp.exec_cmd(noctCall .. "annotate"), { desc = "[Capture] Annotate current screen" })
-hl.bind(mainMod .. " + SHIFT + O",     hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/ocr-region.sh"), { desc = "[Capture] OCR region to clipboard" })
+hl.bind(mainMod .. " + SHIFT + O",     hl.dsp.exec_cmd(homeDir .. "/.config/hypr/scripts/ocr-region.sh"), { desc = "[Capture] OCR region to clipboard" })
 
 -- Quick Toggles & Theming
 hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd(noctCall .. "power-cycle"), { desc = "[Toggle] Cycle power profile (saver / balanced / perf)" })
-hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/quick-hub.sh --toggle-caffeine"), { desc = "[Toggle] Toggle Caffeine (prevent sleep)" })
-hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/quick-hub.sh --toggle-dnd"), { desc = "[Toggle] Toggle Do Not Disturb" })
+hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(homeDir .. "/.config/hypr/scripts/quick-hub.sh --toggle-caffeine"), { desc = "[Toggle] Toggle Caffeine (prevent sleep)" })
+hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(homeDir .. "/.config/hypr/scripts/quick-hub.sh --toggle-dnd"), { desc = "[Toggle] Toggle Do Not Disturb" })
 hl.bind(mainMod .. " + ALT + D",   hl.dsp.exec_cmd(noctCall .. "dock-toggle"), { desc = "[Shell] Toggle floating glass dock" })
 hl.bind(mainMod .. " + ALT + E",   hl.dsp.exec_cmd("hyprctl eval 'require(\"config.ecomode\").toggle()'"), { desc = "[Toggle] Toggle Eco Mode (48Hz + low GPU)" })
 hl.bind(mainMod .. " + ALT + F",   hl.dsp.exec_cmd(noctCall .. "plugin andiakbar/deskclock:status all \"pomo:toggle\""), { desc = "[Toggle] Start/pause Focus Timer" })

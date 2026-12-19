@@ -6,21 +6,24 @@ local common = require("./lib/common.luau")
 local STATS_POLL_MS = 3000
 local ECO_STATS_POLL_MS = 5000
 local LOCKED_POLL_MS = 3600000
+local setIntervalOnce = common.makeIntervalSetter()
+local statsBuf = {}
 local lastMode = nil
 local lastTime = nil
 local lastSig = nil
 local lastEco = common.isEco()
+local lastLocked = common.locked()
 
 local function render(force)
-  if common.locked() then
-    noctalia.setUpdateInterval(LOCKED_POLL_MS)
+  if lastLocked then
+    setIntervalOnce(LOCKED_POLL_MS)
     return
   end
   local outName = barWidget.outputName and barWidget.outputName() or nil
   local isCovered = common.covered(outName)
   if isCovered then
     local timeStr = noctalia.formatTime("{:%a, %d/%m/%y %H:%M}")
-    noctalia.setUpdateInterval(common.msToNextMinute())
+    setIntervalOnce(common.msToNextMinute())
     if not force and lastMode == "clock" and lastTime == timeStr then
       return
     end
@@ -33,9 +36,9 @@ local function render(force)
       fontWeight = "semibold",
     }))
   else
-    noctalia.setUpdateInterval(common.isEco() and ECO_STATS_POLL_MS or STATS_POLL_MS)
-    local s = common.stats()
-    local sig = table.concat({ s.cpu, s.cpuColor or "", s.temp, s.tempColor or "", s.ram, s.ramColor or "" }, "|")
+    setIntervalOnce(lastEco and ECO_STATS_POLL_MS or STATS_POLL_MS)
+    local s = common.stats(statsBuf, true)
+    local sig = s.cpu .. "|" .. (s.cpuColor or "") .. "|" .. s.temp .. "|" .. (s.tempColor or "") .. "|" .. s.ram .. "|" .. (s.ramColor or "")
     if not force and lastMode == "stats" and lastSig == sig then
       return
     end
@@ -62,15 +65,19 @@ function onClick()
 end
 
 noctalia.state.watch("deskclock.covered", function()
-  render(true)
+  render(false)
 end)
 
-noctalia.state.watch("deskclock.locked", function()
-  render(true)
+noctalia.state.watch("deskclock.locked", function(value)
+  local locked = value == true
+  if locked ~= lastLocked then
+    lastLocked = locked
+    render(not locked)
+  end
 end)
 
-noctalia.state.watch("deskclock.status", function()
-  local eco = common.isEco()
+noctalia.state.watch("deskclock.status", function(value)
+  local eco = type(value) == "table" and value.eco == true
   if eco ~= lastEco then
     lastEco = eco
     render(false)

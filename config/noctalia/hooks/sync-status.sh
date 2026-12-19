@@ -14,12 +14,31 @@ done
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
 cache_file="$runtime_dir/tonal-status-payload"
 
-power="balanced"
-if command -v powerprofilesctl >/dev/null 2>&1; then
-    power="$(powerprofilesctl get 2>/dev/null || true)"
-    power="${power//[[:space:]]/}"
-    [[ -n "$power" ]] || power="balanced"
-fi
+get_power_profile() {
+    local out=""
+    REPLY=""
+    if command -v busctl >/dev/null 2>&1; then
+        out="$(busctl get-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles ActiveProfile 2>/dev/null || true)"
+        if [[ "$out" =~ ^s[[:space:]]+\"([^\"]+)\" ]]; then
+            REPLY="${BASH_REMATCH[1]}"
+            return 0
+        fi
+        out="$(busctl get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile 2>/dev/null || true)"
+        if [[ "$out" =~ ^s[[:space:]]+\"([^\"]+)\" ]]; then
+            REPLY="${BASH_REMATCH[1]}"
+            return 0
+        fi
+    fi
+    if command -v powerprofilesctl >/dev/null 2>&1; then
+        out="$(powerprofilesctl get 2>/dev/null || true)"
+        out="${out//[[:space:]]/}"
+        [[ -n "$out" ]] && REPLY="$out"
+    fi
+    return 0
+}
+
+get_power_profile
+power="${REPLY:-balanced}"
 
 # Sync Hyprland Eco Mode before reading eco/lowhz state when triggered by power_profile_changed.
 # ecomode.enter/leave call sync-status.sh without --sync-eco, preventing recursion.

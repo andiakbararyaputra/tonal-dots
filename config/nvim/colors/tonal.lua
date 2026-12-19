@@ -11,6 +11,10 @@ end
 vim.o.termguicolors = true
 vim.g.colors_name = "tonal"
 
+local floor, max, min = math.floor, math.max, math.min
+local byte, format = string.byte, string.format
+local nvim_set_hl = vim.api.nvim_set_hl
+
 local function is_hex(s)
     return type(s) == "string" and s:match("^#%x%x%x%x%x%x$") ~= nil
 end
@@ -25,16 +29,32 @@ local function clamp(x, lo, hi)
 end
 
 local function round(x)
-    return math.floor(x + 0.5)
+    return floor(x + 0.5)
+end
+
+local function hex_nibble(b)
+    if b <= 57 then
+        return b - 48
+    elseif b <= 70 then
+        return b - 55
+    end
+    return b - 87
 end
 
 local function hex_to_rgb(hex)
-    hex = hex:gsub("^#", "")
-    return tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16)
+    local r1, r2, g1, g2, b1, b2 = byte(hex, 2, 7)
+    return hex_nibble(r1) * 16 + hex_nibble(r2),
+        hex_nibble(g1) * 16 + hex_nibble(g2),
+        hex_nibble(b1) * 16 + hex_nibble(b2)
+end
+
+local function quantize_rgb(r, g, b)
+    return clamp(round(r), 0, 255), clamp(round(g), 0, 255), clamp(round(b), 0, 255)
 end
 
 local function rgb_to_hex(r, g, b)
-    return string.format("#%02x%02x%02x", clamp(round(r), 0, 255), clamp(round(g), 0, 255), clamp(round(b), 0, 255))
+    local qr, qg, qb = quantize_rgb(r, g, b)
+    return format("#%02x%02x%02x", qr, qg, qb)
 end
 
 local function blend(a, b, t)
@@ -45,17 +65,17 @@ end
 
 local function rgb_to_hsl(r, g, b)
     r, g, b = r / 255, g / 255, b / 255
-    local max = math.max(r, g, b)
-    local min = math.min(r, g, b)
+    local hi = max(r, g, b)
+    local lo = min(r, g, b)
     local h, s = 0, 0
-    local l = (max + min) / 2
-    local d = max - min
+    local l = (hi + lo) / 2
+    local d = hi - lo
 
     if d ~= 0 then
-        s = l > 0.5 and d / (2 - max - min) or d / (max + min)
-        if max == r then
+        s = l > 0.5 and d / (2 - hi - lo) or d / (hi + lo)
+        if hi == r then
             h = ((g - b) / d) + (g < b and 6 or 0)
-        elseif max == g then
+        elseif hi == g then
             h = ((b - r) / d) + 2
         else
             h = ((r - g) / d) + 4
@@ -113,32 +133,29 @@ local function channel_linear(c)
     return ((c + 0.055) / 1.055) ^ 2.4
 end
 
-local function luminance(hex)
-    local r, g, b = hex_to_rgb(hex)
+local function luminance_rgb(r, g, b)
     return 0.2126 * channel_linear(r) + 0.7152 * channel_linear(g) + 0.0722 * channel_linear(b)
 end
 
-local function contrast_ratio(a, b)
-    local la = luminance(a)
-    local lb = luminance(b)
+local function contrast_from_lums(la, lb)
     if la < lb then
         la, lb = lb, la
     end
     return (la + 0.05) / (lb + 0.05)
 end
 
-local function ensure_contrast(fg, bg, min_ratio, is_light)
-    if contrast_ratio(fg, bg) >= min_ratio then
+local function ensure_contrast(fg, bg_lum, min_ratio, is_light)
+    local r, g, b = hex_to_rgb(fg)
+    if contrast_from_lums(luminance_rgb(r, g, b), bg_lum) >= min_ratio then
         return fg
     end
-    local r, g, b = hex_to_rgb(fg)
     local h, s, l = rgb_to_hsl(r, g, b)
     local step = is_light and -0.02 or 0.02
     for _ = 1, 45 do
         l = clamp(l + step, 0.02, 0.98)
-        local candidate = rgb_to_hex(hsl_to_rgb(h, s, l))
-        if contrast_ratio(candidate, bg) >= min_ratio then
-            return candidate
+        local qr, qg, qb = quantize_rgb(hsl_to_rgb(h, s, l))
+        if contrast_from_lums(luminance_rgb(qr, qg, qb), bg_lum) >= min_ratio then
+            return format("#%02x%02x%02x", qr, qg, qb)
         end
     end
     return is_light and "#1a110e" or "#f5ece8"
@@ -214,63 +231,65 @@ local p = {
     on_error = pick("on_error"),
 }
 
+local surface_lum = luminance_rgb(hex_to_rgb(p.surface))
+
 -- Derived tonal surfaces & neutral ramps
 p.surface_low = is_light and blend(p.surface, "#ffffff", 0.45) or blend(p.surface, "#000000", 0.25)
 p.surface_high = blend(p.surface_container, p.on_surface, is_light and 0.06 or 0.07)
 p.surface_highest = blend(p.surface_container, p.on_surface, is_light and 0.11 or 0.13)
 p.on_surface_variant = ensure_contrast(
     blend(p.on_surface, p.surface, is_light and 0.28 or 0.25),
-    p.surface,
+    surface_lum,
     5.2,
     is_light
 )
 p.comment = ensure_contrast(
     blend(p.on_surface, p.surface, is_light and 0.43 or 0.41),
-    p.surface,
+    surface_lum,
     4.5,
     is_light
 )
 p.outline = ensure_contrast(
     blend(p.on_surface, p.surface, is_light and 0.56 or 0.54),
-    p.surface,
+    surface_lum,
     2.8,
     is_light
 )
 p.outline_variant = blend(p.on_surface, p.surface, is_light and 0.82 or 0.80)
 
 -- Ensure core accents maintain strong readability on surface
-p.primary_fg = ensure_contrast(p.primary, p.surface, 4.5, is_light)
-p.secondary_fg = ensure_contrast(p.secondary, p.surface, 4.5, is_light)
-p.error_fg = ensure_contrast(p.error, p.surface, 4.5, is_light)
+p.primary_fg = ensure_contrast(p.primary, surface_lum, 4.5, is_light)
+p.secondary_fg = ensure_contrast(p.secondary, surface_lum, 4.5, is_light)
+p.error_fg = ensure_contrast(p.error, surface_lum, 4.5, is_light)
 
 -- Harmonious hue-shifted tertiary and semantic tones
 p.tertiary = ensure_contrast(
     shift_color(p.primary, 60, is_light and 0.85 or 0.80, is_light and 0.34 or 0.78),
-    p.surface,
+    surface_lum,
     4.5,
     is_light
 )
 p.ok = ensure_contrast(
     blend(is_light and "#246b35" or "#9cd69c", p.primary, 0.10),
-    p.surface,
+    surface_lum,
     4.5,
     is_light
 )
 p.warn = ensure_contrast(
     blend(is_light and "#8a5300" or "#f2ca7e", p.primary, 0.12),
-    p.surface,
+    surface_lum,
     4.5,
     is_light
 )
 p.info = ensure_contrast(
     blend(is_light and "#1b5e8a" or "#8ecae6", p.primary, 0.08),
-    p.surface,
+    surface_lum,
     4.5,
     is_light
 )
 p.hint = ensure_contrast(
     shift_color(p.primary, -145, is_light and 0.55 or 0.50, is_light and 0.38 or 0.78),
-    p.surface,
+    surface_lum,
     4.5,
     is_light
 )
@@ -295,10 +314,6 @@ p.diag_ok_bg = blend(p.surface, p.ok, is_light and 0.10 or 0.12)
 
 local transparent = vim.g.tonal_transparent ~= false
 local normal_bg = transparent and "NONE" or p.surface
-
-local function hi(group, opts)
-    vim.api.nvim_set_hl(0, group, opts)
-end
 
 local groups = {
     -- Core UI
@@ -742,7 +757,7 @@ local groups = {
 }
 
 for group, opts in pairs(groups) do
-    hi(group, opts)
+    nvim_set_hl(0, group, opts)
 end
 
 -- Terminal palette
