@@ -1,4 +1,4 @@
--- Look and feel configuration (subtle cinematic depth + tonal glass groupbar fallbacks)
+-- Look and feel configuration (Liquid Crystal fallback defaults + tonal glass groupbar)
 
 hl.config({
     general = {
@@ -75,12 +75,12 @@ hl.config({
             range = 22,
             render_power = 3,
             offset = { 0, 6 },
-            color = "rgba(00000038)",
-            color_inactive = "rgba(00000022)",
+            color = "rgba(00000042)",
+            color_inactive = "rgba(00000026)",
         },
         blur = {
-            size = 7,
-            passes = 2,
+            size = 8,
+            passes = 3,
             special = false,
             popups = true,
             popups_ignorealpha = 0.15,

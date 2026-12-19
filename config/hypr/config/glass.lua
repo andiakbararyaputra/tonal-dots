@@ -5,11 +5,120 @@ local VARIANT_KAWASE  = 0
 local VARIANT_ACRYLIC = 8
 
 local RUNTIME_DIR   = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
+local STATE_HOME    = os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "") .. "/.local/state")
+local STATE_DIR     = STATE_HOME .. "/noctalia"
+local PRESET_FILE   = STATE_DIR .. "/look-preset"
 local DISABLED_FILE = RUNTIME_DIR .. "/tonal-glass-disabled"
 local GAMEMODE_FILE = RUNTIME_DIR .. "/tonal-gamemode-active"
 local ECO_FILE      = RUNTIME_DIR .. "/tonal-eco-active"
 
+local DEFAULT_PRESET = "crystal"
+local PRESET_ORDER = { "crystal", "editorial", "zen", "ink" }
+local PRESETS = {
+    crystal = {
+        id = "crystal",
+        label = "Liquid Crystal",
+        gaps_in = 4,
+        gaps_out = 10,
+        border_size = 2,
+        rounding = 24,
+        rounding_power = 3.0,
+        dim_strength = 0.06,
+        blur_mode = "acrylic",
+        acrylic_refraction = { dark = 30, light = 28 },
+        acrylic_clarity = 0.08,
+        vibrancy = { dark = 0.24, light = 0.20 },
+        glow = true,
+        shadow_range = 22,
+        shadow_offset = { 0, 6 },
+        border_style = "specular",
+    },
+    editorial = {
+        id = "editorial",
+        label = "Editorial Air",
+        gaps_in = 8,
+        gaps_out = 16,
+        border_size = 1,
+        rounding = 24,
+        rounding_power = 3.0,
+        dim_strength = 0.05,
+        blur_mode = "acrylic",
+        acrylic_refraction = { dark = 24, light = 22 },
+        acrylic_clarity = 0.14,
+        vibrancy = { dark = 0.30, light = 0.24 },
+        glow = true,
+        shadow_range = 28,
+        shadow_offset = { 0, 8 },
+        border_style = "hairline_specular",
+    },
+    zen = {
+        id = "zen",
+        label = "Focus Zen",
+        gaps_in = 3,
+        gaps_out = 6,
+        border_size = 1,
+        rounding = 16,
+        rounding_power = 2.6,
+        dim_strength = 0.14,
+        blur_mode = "kawase",
+        glow = false,
+        shadow_range = 16,
+        shadow_offset = { 0, 4 },
+        border_style = "muted",
+    },
+    ink = {
+        id = "ink",
+        label = "Minimal Ink",
+        gaps_in = 5,
+        gaps_out = 10,
+        border_size = 1,
+        rounding = 14,
+        rounding_power = 2.4,
+        dim_strength = 0.04,
+        blur_mode = "kawase",
+        glow = false,
+        shadow_range = 12,
+        shadow_offset = { 0, 3 },
+        border_style = "hairline_tonal",
+    },
+}
+
 local M = {}
+
+local function sh_quote(s)
+    return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
+end
+
+local function read_preset_id()
+    local f = io.open(PRESET_FILE, "r")
+    if not f then
+        return DEFAULT_PRESET
+    end
+    local raw = f:read("*l") or ""
+    f:close()
+    local id = raw:match("^%s*(.-)%s*$")
+    if PRESETS[id] then
+        return id
+    end
+    return DEFAULT_PRESET
+end
+
+local function write_preset_id(id)
+    os.execute("mkdir -p " .. sh_quote(STATE_DIR))
+    local tmp = PRESET_FILE .. ".tmp"
+    local f = io.open(tmp, "w")
+    if not f then
+        return false
+    end
+    f:write(id, "\n")
+    f:close()
+    local ok = os.rename(tmp, PRESET_FILE)
+    if not ok then
+        os.remove(tmp)
+        return false
+    end
+    return true
+end
 
 local function file_exists(path)
     local f = io.open(path, "r")
@@ -74,7 +183,7 @@ local function load_palette(reload_module)
     }
 end
 
-local function build_blur_config(use_acrylic, is_light, palette)
+local function build_blur_config(use_acrylic, is_light, palette, preset)
     if not use_acrylic then
         return {
             enabled = true,
@@ -98,6 +207,9 @@ local function build_blur_config(use_acrylic, is_light, palette)
         and blend_hex("f6f9ff", palette.primary, 0.10)
         or blend_hex(palette.surface, blend_hex("c6d8ec", palette.primary, 0.42), 0.24)
     local tint_alpha = is_light and "62" or "3f"
+    local ref = preset and preset.acrylic_refraction or { dark = 30, light = 28 }
+    local vib = preset and preset.vibrancy or { dark = 0.24, light = 0.20 }
+    local clarity = (preset and preset.acrylic_clarity) or 0.08
 
     return {
         enabled = true,
@@ -112,19 +224,101 @@ local function build_blur_config(use_acrylic, is_light, palette)
         noise = is_light and 0.010 or 0.011,
         contrast = is_light and 0.96 or 1.04,
         brightness = is_light and 1.08 or 0.92,
-        vibrancy = is_light and 0.20 or 0.24,
+        vibrancy = is_light and vib.light or vib.dark,
         vibrancy_darkness = is_light and 0.04 or 0.14,
         acrylic = {
-            refraction = is_light and 28 or 30,
+            refraction = is_light and ref.light or ref.dark,
             bulb = 74,
-            clarity = 0.08,
+            clarity = clarity,
             aberration = is_light and 0.016 or 0.018,
             tint = "rgba(" .. tint_rgb .. tint_alpha .. ")",
         },
     }
 end
 
-local function build_borders(is_light, palette)
+local function build_borders(is_light, palette, style)
+    if style == "hairline_specular" then
+        if is_light then
+            return {
+                active_border = {
+                    colors = {
+                        "rgba(fffffff0)",
+                        "rgba(ffffff52)",
+                        "rgba(" .. palette.primary .. "94)",
+                        "rgba(ffffffcc)",
+                    },
+                    angle = 45,
+                },
+                inactive_border = {
+                    colors = {
+                        "rgba(ffffff7d)",
+                        "rgba(" .. palette.surface .. "3d)",
+                        "rgba(ffffff61)",
+                    },
+                    angle = 45,
+                },
+            }
+        end
+        return {
+            active_border = {
+                colors = {
+                    "rgba(ffffffd9)",
+                    "rgba(ffffff24)",
+                    "rgba(" .. palette.primary .. "99)",
+                    "rgba(ffffff75)",
+                },
+                angle = 45,
+            },
+            inactive_border = {
+                colors = {
+                    "rgba(ffffff47)",
+                    "rgba(" .. palette.surface .. "59)",
+                    "rgba(ffffff29)",
+                },
+                angle = 45,
+            },
+        }
+    end
+
+    if style == "muted" then
+        if is_light then
+            return {
+                active_border = {
+                    colors = {
+                        "rgba(" .. blend_hex(palette.surface, palette.primary, 0.45) .. "99)",
+                        "rgba(" .. palette.surface .. "66)",
+                    },
+                    angle = 45,
+                },
+                inactive_border = "rgba(" .. blend_hex(palette.surface, palette.on_surface, 0.12) .. "47)",
+            }
+        end
+        return {
+            active_border = {
+                colors = {
+                    "rgba(" .. blend_hex(palette.surface, palette.primary, 0.50) .. "8f)",
+                    "rgba(" .. blend_hex(palette.surface, palette.on_surface, 0.14) .. "59)",
+                },
+                angle = 45,
+            },
+            inactive_border = "rgba(" .. blend_hex(palette.surface, palette.on_surface, 0.10) .. "3d)",
+        }
+    end
+
+    if style == "hairline_tonal" then
+        if is_light then
+            return {
+                active_border = "rgba(" .. blend_hex(palette.on_surface, palette.primary, 0.42) .. "99)",
+                inactive_border = "rgba(" .. palette.on_surface .. "2b)",
+            }
+        end
+        return {
+            active_border = "rgba(" .. blend_hex(palette.surface, palette.primary, 0.65) .. "b8)",
+            inactive_border = "rgba(" .. palette.on_surface .. "26)",
+        }
+    end
+
+    -- Default: "specular" (Liquid Crystal)
     if is_light then
         return {
             active_border = {
@@ -220,16 +414,16 @@ local function build_glow(use_acrylic, is_light, palette)
     }
 end
 
-local function build_shadow(enabled, is_light)
+local function build_shadow(enabled, is_light, preset)
     if not enabled then
         return { enabled = false }
     end
 
     return {
         enabled = true,
-        range = 22,
+        range = (preset and preset.shadow_range) or 22,
         render_power = 3,
-        offset = { 0, 6 },
+        offset = (preset and preset.shadow_offset) or { 0, 6 },
         color = is_light and "rgba(0000002e)" or "rgba(00000042)",
         color_inactive = is_light and "rgba(0000001a)" or "rgba(00000026)",
     }
@@ -308,12 +502,63 @@ hl.layer_rule({
     blur_popups = true,
 })
 
+-- Register per-namespace Noctalia layer animation styles once at module load (VFR-safe).
+hl.layer_rule({
+    name = "noctalia-anim-panels",
+    match = { namespace = "^noctalia-(panel|attached-panel|overview-launcher|window-switcher).*" },
+    animation = "popin 92%",
+})
+
+hl.layer_rule({
+    name = "noctalia-anim-notification",
+    match = { namespace = "^noctalia-notification.*" },
+    animation = "slide top",
+})
+
+hl.layer_rule({
+    name = "noctalia-anim-osd",
+    match = { namespace = "^noctalia-osd.*" },
+    animation = "popin 88%",
+})
+
+hl.layer_rule({
+    name = "noctalia-anim-dock",
+    match = { namespace = "^noctalia-dock.*" },
+    animation = "slide bottom",
+})
+
+hl.layer_rule({
+    name = "noctalia-anim-bar",
+    match = { namespace = "^noctalia-bar-.*" },
+    animation = "slide top",
+})
+
+function M.get_preset()
+    return read_preset_id()
+end
+
+function M.get_preset_label(id)
+    local key = id or read_preset_id()
+    local preset = PRESETS[key] or PRESETS[DEFAULT_PRESET]
+    return preset.label
+end
+
+function M.list_presets()
+    local out = {}
+    for _, id in ipairs(PRESET_ORDER) do
+        local p = PRESETS[id]
+        out[#out + 1] = { id = p.id, label = p.label }
+    end
+    return out
+end
+
 function M.is_enabled()
     return not file_exists(DISABLED_FILE)
 end
 
 function M.is_active()
-    return M.is_enabled() and not gaming_bypass and not eco_bypass
+    local preset = PRESETS[read_preset_id()]
+    return (preset.blur_mode == "acrylic") and M.is_enabled() and not gaming_bypass and not eco_bypass
 end
 
 function M.apply(reload_palette, from_bypass)
@@ -321,23 +566,57 @@ function M.apply(reload_palette, from_bypass)
         gaming_bypass = file_exists(GAMEMODE_FILE)
         eco_bypass = file_exists(ECO_FILE)
     end
+    local preset = PRESETS[read_preset_id()]
     local palette = load_palette(reload_palette == true)
     local is_light = hex_luma(palette.surface) >= 0.5
-    local use_acrylic = M.is_active()
+    local use_acrylic = (preset.blur_mode == "acrylic") and M.is_enabled() and not gaming_bypass and not eco_bypass
+    local use_glow = preset.glow and use_acrylic
+    local use_shadow = not eco_bypass
+    local use_dim = not gaming_bypass
 
     hl.config({
         general = {
-            col = build_borders(is_light, palette),
+            gaps_in = preset.gaps_in,
+            gaps_out = preset.gaps_out,
+            border_size = preset.border_size,
+            col = build_borders(is_light, palette, preset.border_style),
         },
         group = build_group(is_light, palette, not eco_bypass),
         decoration = {
-            dim_inactive = not gaming_bypass,
-            dim_strength = 0.06,
-            blur = build_blur_config(use_acrylic, is_light, palette),
-            glow = build_glow(use_acrylic, is_light, palette),
-            shadow = build_shadow(not eco_bypass, is_light),
+            rounding = preset.rounding,
+            rounding_power = preset.rounding_power,
+            dim_inactive = use_dim,
+            dim_strength = preset.dim_strength,
+            blur = build_blur_config(use_acrylic, is_light, palette, preset),
+            glow = build_glow(use_glow, is_light, palette),
+            shadow = build_shadow(use_shadow, is_light, preset),
         },
     })
+end
+
+function M.set_preset(id, notify)
+    if type(id) ~= "string" or not PRESETS[id] then
+        return nil
+    end
+    write_preset_id(id)
+    M.apply(false)
+    if notify then
+        hl.exec_cmd("noctalia msg osd-show sparkles " .. sh_quote("Look: " .. PRESETS[id].label))
+    end
+    return id
+end
+
+function M.cycle_preset()
+    local current = read_preset_id()
+    local idx = 1
+    for i, id in ipairs(PRESET_ORDER) do
+        if id == current then
+            idx = i
+            break
+        end
+    end
+    local next_id = PRESET_ORDER[(idx % #PRESET_ORDER) + 1]
+    return M.set_preset(next_id, true)
 end
 
 function M.refresh()

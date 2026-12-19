@@ -5,6 +5,8 @@ set -euo pipefail
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 cache_home="${XDG_CACHE_HOME:-$HOME/.cache}"
+state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
+look_preset_file="$state_home/noctalia/look-preset"
 caffeine_file="$runtime_dir/tonal-caffeine-active"
 eco_file="$runtime_dir/tonal-eco-active"
 gamemode_file="$runtime_dir/tonal-gamemode-active"
@@ -486,6 +488,73 @@ toggle_focus_bar() {
     fi
 }
 
+look_preset_label() {
+    case "$1" in
+        editorial) printf 'Editorial Air' ;;
+        zen)       printf 'Focus Zen' ;;
+        ink)       printf 'Minimal Ink' ;;
+        *)         printf 'Liquid Crystal' ;;
+    esac
+}
+
+load_look_preset() {
+    local raw=""
+    preset_id="crystal"
+    preset_label="Liquid Crystal"
+    if [[ -r "$look_preset_file" ]]; then
+        IFS= read -r raw < "$look_preset_file" || true
+        raw="${raw//[[:space:]]/}"
+        case "$raw" in
+            crystal)   preset_id="crystal";   preset_label="Liquid Crystal" ;;
+            editorial) preset_id="editorial"; preset_label="Editorial Air" ;;
+            zen)       preset_id="zen";       preset_label="Focus Zen" ;;
+            ink)       preset_id="ink";       preset_label="Minimal Ink" ;;
+        esac
+    fi
+}
+
+switch_look_preset() {
+    local cur_id cur_label id label mark menu="" choice target=""
+    load_look_preset
+    cur_id="$preset_id"
+    cur_label="$preset_label"
+
+    local preset_ids=("crystal" "editorial" "zen" "ink")
+    for id in "${preset_ids[@]}"; do
+        label="$(look_preset_label "$id")"
+        mark="   "
+        [[ "$cur_id" == "$id" ]] && mark="${ICO_CHECK}  "
+        menu+="${mark}${label}"$'\n'
+    done
+
+    choice="$(printf '%s' "$menu" | noctalia dmenu -p "Look Preset ($cur_label)" || true)"
+    [[ -n "$choice" ]] || exit 0
+
+    case "$choice" in
+        *"Liquid Crystal"*) target="crystal" ;;
+        *"Editorial Air"*)  target="editorial" ;;
+        *"Focus Zen"*)      target="zen" ;;
+        *"Minimal Ink"*)    target="ink" ;;
+        *) exit 0 ;;
+    esac
+
+    hyprctl eval "require(\"config.glass\").set_preset(\"${target}\", true)" >/dev/null 2>&1 || true
+}
+
+toggle_dock() {
+    local was_enabled="${1:-}"
+    if [[ -z "$was_enabled" ]]; then
+        was_enabled="$(noctalia msg config-get dock.enabled 2>/dev/null || echo false)"
+        was_enabled="${was_enabled//[[:space:]]/}"
+    fi
+    noctalia msg dock-toggle >/dev/null 2>&1 || true
+    if [[ "$was_enabled" == "true" ]]; then
+        osd eye-off "Dock: Off"
+    else
+        osd eye "Dock: On"
+    fi
+}
+
 clear_clipboard() {
     noctalia msg clipboard-clear >/dev/null 2>&1 || true
     osd clipboard-x "Clipboard Cleared"
@@ -723,6 +792,14 @@ case "${1:-}" in
         toggle_dnd
         exit 0
         ;;
+    --cycle-preset)
+        hyprctl eval 'require("config.glass").cycle_preset()' >/dev/null 2>&1 || true
+        exit 0
+        ;;
+    --toggle-dock)
+        toggle_dock
+        exit 0
+        ;;
 esac
 
 tmp_dir="$(mktemp -d "${runtime_dir}/quick-hub.XXXXXX")"
@@ -769,6 +846,7 @@ fi
 (noctalia msg config-get nightlight.force 2>/dev/null || echo false) > "$tmp_dir/nightlight" &
 (noctalia msg color-scheme-get 2>/dev/null || echo "wallpaper m3-tonal-spot") > "$tmp_dir/scheme" &
 (noctalia msg status 2>/dev/null || echo '{"barVisible":true}') > "$tmp_dir/status" &
+(noctalia msg config-get dock.enabled 2>/dev/null || echo false) > "$tmp_dir/dock" &
 wait
 
 [[ -z "$power_profile" && -r "$tmp_dir/power" ]] && power_profile="$(<"$tmp_dir/power")"
@@ -785,6 +863,16 @@ bt_status="$(<"$tmp_dir/bt")"; bt_status="${bt_status//[[:space:]]/}"
 nightlight_raw="$(<"$tmp_dir/nightlight")"; nightlight_raw="${nightlight_raw//[[:space:]]/}"
 scheme_raw="$(<"$tmp_dir/scheme")"
 status_raw="$(<"$tmp_dir/status")"
+dock_raw="$(<"$tmp_dir/dock")"; dock_raw="${dock_raw//[[:space:]]/}"
+
+dock_enabled="false"
+dock_status="off"
+if [[ "$dock_raw" == "true" ]]; then
+    dock_enabled="true"
+    dock_status="on"
+fi
+
+load_look_preset
 
 bar_visible="true"
 focus_status="off"
@@ -828,6 +916,7 @@ choice="$(
         "${ICO_TEMP}  [Display] Night Light Warmth — 3500K / 4000K / 4800K / Reset" \
         "${ICO_ECO}  [Mode] Eco Mode [$eco_status] — Toggle (48Hz + Low GPU)" \
         "${focus_icon}  [Mode] Focus Mode [$focus_status] — Toggle Top Bar" \
+        "${ICO_MIRROR}  [Mode] Dock [$dock_status] — Toggle Floating Dock" \
         "${ICO_GAME}  [Mode] Gaming Mode [$gamemode_status] — Toggle" \
         "${ICO_GLASS}  [Mode] Liquid Glass [$glass_status] — Toggle" \
         "${ICO_DND}  [Mode] Do Not Disturb [$dnd_status] — Toggle" \
@@ -835,6 +924,7 @@ choice="$(
         "${ICO_TIMER}  [Focus] Focus Timer — 25m / 5m / 15m / Pause / Reset" \
         "${ICO_OCR}  [Capture] Screen OCR — Extract Text to Clipboard" \
         "${ICO_THEME}  [Theme] Theme Mode [$theme_mode] — Toggle Dark/Light" \
+        "${ICO_GLASS}  [Theme] Look Preset [$preset_label] — Switch Preset" \
         "${ICO_PALETTE}  [Theme] Color Scheme [$scheme_name] — Switch Palette" \
         "${ICO_WALL}  [Theme] Wallpaper — Next / Random / Picker" \
         "${ICO_WIFI}  [Network] Wi-Fi [$wifi_status] — Toggle" \
@@ -859,6 +949,7 @@ case "$choice" in
     *"[Display]"*"Night Light Warmth"*) switch_nightlight_warmth ;;
     *"[Mode]"*"Eco Mode "*)             hyprctl eval 'require("config.ecomode").toggle()' >/dev/null ;;
     *"[Mode]"*"Focus Mode "*)           toggle_focus_bar "$bar_visible" ;;
+    *"[Mode]"*"Dock ["*)                toggle_dock "$dock_enabled" ;;
     *"[Mode]"*"Gaming Mode "*)          hyprctl eval 'require("config.gamemode").toggle()' >/dev/null ;;
     *"[Mode]"*"Liquid Glass "*)         hyprctl eval 'require("config.glass").toggle()' >/dev/null ;;
     *"[Mode]"*"Do Not Disturb "*)       toggle_dnd ;;
@@ -866,6 +957,7 @@ case "$choice" in
     *"[Focus]"*"Focus Timer "*)         focus_timer_menu ;;
     *"[Capture]"*"Screen OCR "*)        run_screen_ocr ;;
     *"[Theme]"*"Theme Mode "*)          noctalia msg theme-mode-toggle ;;
+    *"[Theme]"*"Look Preset "*)         switch_look_preset ;;
     *"[Theme]"*"Color Scheme "*)        switch_color_scheme ;;
     *"[Theme]"*"Wallpaper "*)           switch_wallpaper ;;
     *"[Network]"*"Wi-Fi "*)             noctalia msg wifi-toggle ;;
