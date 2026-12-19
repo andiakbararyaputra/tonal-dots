@@ -23,8 +23,8 @@ done < "$hypr_colors"
 
 [[ -n "$primary" && -n "$secondary" ]] || exit 0
 
-c1="#${primary,,}59"
-c2="#${secondary,,}59"
+c1="#${primary,,}4d"
+c2="#${secondary,,}40"
 pair="${c1}:${c2}"
 
 mkdir -p "$state_dir"
@@ -35,6 +35,7 @@ fi
 for widget in audio_wave_edp audio_wave_hdmi; do
     noctalia msg config-set "desktop_widgets.widget.${widget}.settings.color_1" "$c1" >/dev/null 2>&1 || true
     noctalia msg config-set "desktop_widgets.widget.${widget}.settings.color_2" "$c2" >/dev/null 2>&1 || true
+    noctalia msg config-set "desktop_widgets.widget.${widget}.settings.show_wave" true >/dev/null 2>&1 || true
 done
 
 printf '%s\n' "$pair" > "$cache_file"

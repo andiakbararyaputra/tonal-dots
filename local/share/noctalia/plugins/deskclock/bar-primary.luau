@@ -29,7 +29,7 @@ local function render(force)
     lastSig = nil
     barWidget.render(ui.label({
       text = timeStr,
-      fontFamily = "JetBrainsMono Nerd Font Propo",
+      fontFamily = "Adwaita Sans",
       fontWeight = "semibold",
     }))
   else
@@ -42,7 +42,7 @@ local function render(force)
     lastMode = "stats"
     lastTime = nil
     lastSig = sig
-    barWidget.render(ui.row({ gap = 14, align = "center" }, {
+    barWidget.render(ui.row({ gap = 12, align = "center" }, {
       common.stat("cpu", s.cpu, s.cpuColor),
       common.stat("temperature", s.temp, s.tempColor),
       common.stat("cpu-2", s.ram, s.ramColor),

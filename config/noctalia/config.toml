@@ -3,55 +3,62 @@ ui_scale = 1.0
 
 [backdrop]
 enabled = true
-blur_intensity = 0.4
-tint_intensity = 0.25
+blur_intensity = 0.55
+tint_intensity = 0.28
 
 [battery]
 warning_threshold = 0
 
 [bar.default]
-background_opacity = 0.38
+background_opacity = 0.0
 border = "outline_variant"
-border_width = 1.0
+border_width = 0.0
 capsule = true
 capsule_border = "outline_variant"
 capsule_border_width = 1.0
 capsule_fill = "surface_container"
-capsule_opacity = 0.54
+capsule_opacity = 0.62
+capsule_padding = 8.0
+capsule_thickness = 0.82
 center = [ "workspaces" ]
 compositor_blur = true
 concave_edge_corners = false
-contact_shadow = true
+contact_shadow = false
 end = [ "media", "deskclock_status", "tray", "privacy", "group:g2", "session" ]
-margin_edge = 6
-margin_ends = 8
-radius_bottom_left = 18
-radius_bottom_right = 18
-radius_top_left = 18
-radius_top_right = 18
-scale = 1.10
-shadow = true
+margin_edge = 8
+margin_ends = 10
+radius = 16
+scale = 1.02
+shadow = false
 start = [ "deskclock_primary", "deskclock_secondary" ]
-thickness = 35
+thickness = 34
+widget_spacing = 8
 
     [[bar.default.capsule_group]]
     border = "outline_variant"
+    border_width = 1.0
     fill = "surface_container"
     id = "g2"
     members = [ "notifications", "output_volume", "network", "battery" ]
-    opacity = 0.54
-    padding = 9.0
+    opacity = 0.62
+    padding = 10.0
     widget_spacing = 10
 
 [shell]
+button_borders = true
+card_borders = true
 clipboard_image_action_command = "satty -f -"
-corner_radius_scale = 1.5
+corner_radius_scale = 1.4
+date_format = "%A, %d %B"
 font_family = "Adwaita Sans"
 launch_apps_as_systemd_services = true
 polkit_agent = true
+popup_borders = true
+popup_shadows = true
 readline_shortcuts = true
 settings_show_advanced = true
 settings_window_translucent = true
+show_location = false
 
     [shell.greeter_sync]
     auto_sync = true
@@ -67,11 +74,20 @@ settings_window_translucent = true
     show_app_origin_indicator = false
 
     [shell.panel]
-    list_item_background = true
+    border_color = "outline_variant"
+    border_width = 1.0
+    borders = true
+    control_center_placement = "floating"
+    control_center_position = "center"
+    floating_offset = 10
+    list_item_background = false
     open_near_click_control_center = false
     session_placement = "floating"
     session_position = "center"
+    shadow = true
     transparency_mode = "glass"
+    wallpaper_placement = "floating"
+    wallpaper_position = "center"
 
     [shell.screenshot]
     copy_to_clipboard = false
@@ -132,6 +148,12 @@ settings_window_translucent = true
     shortcut = "6"
     variant = "destructive"
 
+[control_center]
+hidden_tabs = [ "weather" ]
+show_avatar_border = true
+sidebar = "compact"
+sidebar_section = "compact"
+
 [lockscreen]
 blur_intensity = 0.8
 blurred_desktop = true
@@ -176,7 +198,7 @@ widget_order = [ "lock_time_edp", "lock_date_edp", "lock_login_edp", "lock_time_
         background = false
         center_text = true
         color = "on_surface"
-        font_family = "JetBrainsMono Nerd Font Propo"
+        font_family = "Adwaita Sans"
         format = "{:%H:%M}"
         shadow = true
 
@@ -195,7 +217,7 @@ widget_order = [ "lock_time_edp", "lock_date_edp", "lock_login_edp", "lock_time_
         background = false
         center_text = true
         color = "primary"
-        font_family = "JetBrainsMono Nerd Font Propo"
+        font_family = "Adwaita Sans"
         format = "{:%A, %d %B}"
         shadow = true
 
@@ -212,11 +234,11 @@ widget_order = [ "lock_time_edp", "lock_date_edp", "lock_login_edp", "lock_time_
 
         [lockscreen_widgets.widget.lock_login_edp.settings]
         background_color = "surface"
-        background_opacity = 0.35
+        background_opacity = 0.42
         background_radius = 28.0
         center_password_text = true
-        input_opacity = 0.55
-        input_radius = 20.0
+        input_opacity = 0.60
+        input_radius = 18.0
         layout = "regular"
         show_caps_lock = true
         show_keyboard_layout = true
@@ -241,7 +263,7 @@ widget_order = [ "lock_time_edp", "lock_date_edp", "lock_login_edp", "lock_time_
         background = false
         center_text = true
         color = "on_surface"
-        font_family = "JetBrainsMono Nerd Font Propo"
+        font_family = "Adwaita Sans"
         format = "{:%H:%M}"
         shadow = true
 
@@ -260,7 +282,7 @@ widget_order = [ "lock_time_edp", "lock_date_edp", "lock_login_edp", "lock_time_
         background = false
         center_text = true
         color = "primary"
-        font_family = "JetBrainsMono Nerd Font Propo"
+        font_family = "Adwaita Sans"
         format = "{:%A, %d %B}"
         shadow = true
 
@@ -277,11 +299,11 @@ widget_order = [ "lock_time_edp", "lock_date_edp", "lock_login_edp", "lock_time_
 
         [lockscreen_widgets.widget.lock_login_hdmi.settings]
         background_color = "surface"
-        background_opacity = 0.35
+        background_opacity = 0.42
         background_radius = 28.0
         center_password_text = true
-        input_opacity = 0.55
-        input_radius = 20.0
+        input_opacity = 0.60
+        input_radius = 18.0
         layout = "regular"
         show_caps_lock = true
         show_keyboard_layout = true
@@ -324,7 +346,7 @@ started = [ "~/.config/noctalia/hooks/sync-status.sh" ]
 theme_mode_changed = [ "~/.config/noctalia/hooks/sync-glass-colors.sh" ]
 
 [notification]
-background_opacity = 0.62
+background_opacity = 0.66
 border = true
 border_color = "outline_variant"
 border_width = 1.0
@@ -332,7 +354,7 @@ follow_focused_output = true
 max_visible = 4
 
 [osd]
-background_opacity = 0.62
+background_opacity = 0.66
 border = true
 border_color = "outline_variant"
 border_width = 1.0
@@ -355,10 +377,10 @@ widget_order = [ "deskclock", "deskclock_hdmi", "audio_wave_edp", "audio_wave_hd
         [desktop_widgets.widget.audio_wave_edp.settings]
         background = false
         centered = false
-        color_1 = "#94cdf659"
-        color_2 = "#b7c9d859"
+        color_1 = "#94cdf64d"
+        color_2 = "#b7c9d840"
         mirrored = true
-        show_wave = false
+        show_wave = true
         show_when_idle = false
 
     [desktop_widgets.widget.audio_wave_hdmi]
@@ -373,10 +395,10 @@ widget_order = [ "deskclock", "deskclock_hdmi", "audio_wave_edp", "audio_wave_hd
         [desktop_widgets.widget.audio_wave_hdmi.settings]
         background = false
         centered = false
-        color_1 = "#94cdf659"
-        color_2 = "#b7c9d859"
+        color_1 = "#94cdf64d"
+        color_2 = "#b7c9d840"
         mirrored = true
-        show_wave = false
+        show_wave = true
         show_when_idle = false
 
     [desktop_widgets.widget.deskclock]

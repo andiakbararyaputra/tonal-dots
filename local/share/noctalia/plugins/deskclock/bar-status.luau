@@ -60,7 +60,7 @@ local function clearPomo()
 end
 
 local function notifyPomoDone()
-  noctalia.runAsync({ "noctalia", "msg", "osd-show", "alarm", "Focus Timer Done" })
+  noctalia.runAsync({ "noctalia", "msg", "osd-show", "clock", "Focus Timer Done" })
   noctalia.runAsync({ "notify-send", "-a", "Desk Clock", "-i", "alarm-symbolic", "Focus Timer Done", "Take a short break." })
 end
 
@@ -159,7 +159,7 @@ local function render()
     table.insert(modeItems, ui.glyph({ name = "coffee", size = 15, color = "tertiary" }))
   end
   if s.eco == true then
-    table.insert(modeItems, ui.row({ gap = 3, align = "center" }, {
+    table.insert(modeItems, ui.row({ gap = 4, align = "center" }, {
       ui.glyph({ name = "leaf", size = 14, color = "secondary" }),
       ui.label({
         text = s.lowhz == true and "Eco · 48Hz" or "Eco",
@@ -169,7 +169,7 @@ local function render()
       }),
     }))
   elseif s.lowhz == true then
-    table.insert(modeItems, ui.row({ gap = 3, align = "center" }, {
+    table.insert(modeItems, ui.row({ gap = 4, align = "center" }, {
       ui.glyph({ name = "leaf", size = 14, color = "secondary" }),
       ui.label({ text = "48Hz", fontSize = 11, fontWeight = "semibold", color = "secondary" }),
     }))
@@ -188,8 +188,8 @@ local function render()
   if p.active == true then
     local paused = p.paused == true
     local color = paused and "on_surface/0.55" or "primary"
-    local glyph = paused and "player-pause" or "alarm"
-    table.insert(groups, ui.row({ gap = 4, align = "center", onClick = "onPomoClicked" }, {
+    local glyph = paused and "player-pause" or "clock"
+    table.insert(groups, ui.row({ gap = 5, align = "center", onClick = "onPomoClicked" }, {
       ui.glyph({ name = glyph, size = 14, color = color }),
       ui.label({
         text = common.formatDuration(p.remainingSec),
@@ -220,7 +220,7 @@ local function render()
         color = "secondary",
       }))
     end
-    table.insert(groups, ui.row({ gap = 3, align = "center", onClick = "onScratchpadClicked" }, scratchChildren))
+    table.insert(groups, ui.row({ gap = 4, align = "center", onClick = "onScratchpadClicked" }, scratchChildren))
   end
 
   if #groups == 0 then

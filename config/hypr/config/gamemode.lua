@@ -69,15 +69,17 @@ function M.enter(manual, notify)
     active = true
     manual_mode = (manual == true)
     write_state()
+    -- Set gaming bypass before leaving Eco Mode so glass.set_eco_bypass(false) never
+    -- flashes Acrylic/glow/dim_inactive on for a frame while entering Gaming Mode.
+    local ok, glass = pcall(require, "config.glass")
+    if ok and type(glass) == "table" and type(glass.set_gaming_bypass) == "function" then
+        glass.set_gaming_bypass(true)
+    end
     -- Leave Eco Mode after writing tonal-gamemode-active so gaming gets full refresh/perf
     -- and Eco Mode does not race desktop-widgets-show.
     local ok_eco, eco = pcall(require, "config.ecomode")
     if ok_eco and type(eco) == "table" and type(eco.is_active) == "function" and eco.is_active() then
         eco.leave(false)
-    end
-    local ok, glass = pcall(require, "config.glass")
-    if ok then
-        glass.set_gaming_bypass(true)
     end
     local prev_caffeine = file_exists(CAFFEINE_FILE) and "1" or "0"
     local cf_prev = io.open(PREV_CAFFEINE_FILE, "w")

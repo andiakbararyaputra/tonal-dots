@@ -61,16 +61,16 @@ truncation_length = 3
 truncation_symbol = "…/"
 read_only = " 󰌾"
 read_only_style = "red"
-style = "bold cyan"
+style = "cyan"
 repo_root_style = "bold blue"
-before_repo_root_style = "dimmed cyan"
+before_repo_root_style = "bright-black"
 format = "[$path]($style)[$read_only]($read_only_style) "
 repo_root_format = "[$before_root_path]($before_repo_root_style)[$repo_root]($repo_root_style)[$path]($style)[$read_only]($read_only_style) "
 
 [git_branch]
 symbol = " "
 style = "magenta"
-format = "[on](bright-black) [$symbol$branch(:$remote_branch)]($style) "
+format = "[·](bright-black) [$symbol$branch(:$remote_branch)]($style) "
 truncation_length = 24
 truncation_symbol = "…"
 
@@ -115,18 +115,18 @@ format = "[$symbol]($style)"
 [nix_shell]
 symbol = " "
 style = "bold blue"
-format = "[via](bright-black) [$symbol$state( $name)]($style) "
+format = "[·](bright-black) [$symbol$state( $name)]($style) "
 
 [container]
 symbol = "󰏖 "
 style = "dimmed cyan"
-format = "[in](bright-black) [$symbol$name]($style) "
+format = "[·](bright-black) [$symbol$name]($style) "
 
 [nodejs]
 # No $version: avoids spawning `node --version` (~90ms) on every prompt
 symbol = " "
 style = "green"
-format = "[via](bright-black) [${symbol}node]($style) "
+format = "[·](bright-black) [${symbol}node]($style) "
 detect_files = ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"]
 detect_folders = ["node_modules"]
 detect_extensions = []
@@ -135,57 +135,57 @@ detect_extensions = []
 symbol = " "
 style = "yellow"
 version_format = "${raw}"
-format = "[via](bright-black) [$symbol$version( \\($virtualenv\\))]($style) "
+format = "[·](bright-black) [$symbol$version( \\($virtualenv\\))]($style) "
 
 [rust]
 symbol = " "
 style = "red"
 version_format = "${raw}"
-format = "[via](bright-black) [$symbol$version]($style) "
+format = "[·](bright-black) [$symbol$version]($style) "
 
 [golang]
 symbol = " "
 style = "cyan"
 version_format = "${raw}"
-format = "[via](bright-black) [$symbol$version]($style) "
+format = "[·](bright-black) [$symbol$version]($style) "
 
 [lua]
 symbol = " "
 style = "blue"
 version_format = "${raw}"
-format = "[via](bright-black) [$symbol$version]($style) "
+format = "[·](bright-black) [$symbol$version]($style) "
 
 [deno]
 symbol = "🦕 "
 style = "green"
 version_format = "${raw}"
-format = "[via](bright-black) [$symbol$version]($style) "
+format = "[·](bright-black) [$symbol$version]($style) "
 
 [ruby]
 symbol = " "
 style = "red"
 version_format = "${raw}"
-format = "[via](bright-black) [$symbol$version]($style) "
+format = "[·](bright-black) [$symbol$version]($style) "
 
 [c]
 symbol = " "
 style = "blue"
 version_format = "${raw}"
-format = "[via](bright-black) [$symbol($version)]($style) "
+format = "[·](bright-black) [$symbol($version)]($style) "
 
 [java]
 symbol = " "
 style = "red"
 version_format = "${raw}"
-format = "[via](bright-black) [$symbol$version]($style) "
+format = "[·](bright-black) [$symbol$version]($style) "
 
 [zig]
 symbol = " "
 style = "yellow"
 version_format = "${raw}"
-format = "[via](bright-black) [$symbol$version]($style) "
+format = "[·](bright-black) [$symbol$version]($style) "
 
 [docker_context]
 symbol = " "
 style = "blue"
-format = "[via](bright-black) [$symbol$context]($style) "
+format = "[·](bright-black) [$symbol$context]($style) "

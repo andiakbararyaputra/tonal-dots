@@ -1,4 +1,5 @@
--- Milky Frosted Liquid Glass engine for Hyprland (thick bevel, inner glow, creamy acrylic + Noctalia sync)
+-- Smoked Crystal (Dark) / Milky Frosted (Light) Liquid Glass engine for Hyprland
+-- Syncs specular bevels, inner glow, acrylic tint, elevation shadow, dim_inactive, and tonal glass groupbar from Noctalia
 
 local VARIANT_KAWASE  = 0
 local VARIANT_ACRYLIC = 8
@@ -63,10 +64,13 @@ local function load_palette(reload_module)
     local ok, noct = pcall(require, "noctalia")
     local colors = (ok and type(noct) == "table" and type(noct.colors) == "table") and noct.colors or {}
     return {
-        primary    = extract_hex(colors.primary,    "94cdf6"),
-        secondary  = extract_hex(colors.secondary,  "b7c9d8"),
-        surface    = extract_hex(colors.surface,    "101417"),
-        on_surface = extract_hex(colors.on_surface, "dfe3e8"),
+        primary      = extract_hex(colors.primary,      "94cdf6"),
+        secondary    = extract_hex(colors.secondary,    "b7c9d8"),
+        on_secondary = extract_hex(colors.on_secondary, "21323f"),
+        surface      = extract_hex(colors.surface,      "101417"),
+        on_surface   = extract_hex(colors.on_surface,   "dfe3e8"),
+        error        = extract_hex(colors.error,        "ffb4ab"),
+        on_error     = extract_hex(colors.on_error,     "690005"),
     }
 end
 
@@ -82,39 +86,39 @@ local function build_blur_config(use_acrylic, is_light, palette)
             special = false,
             popups = true,
             popups_ignorealpha = 0.15,
-            noise = 0.012,
-            contrast = 0.92,
-            brightness = is_light and 1.05 or 1.0,
+            noise = 0.010,
+            contrast = is_light and 0.94 or 0.98,
+            brightness = is_light and 1.04 or 0.98,
             vibrancy = 0.18,
-            vibrancy_darkness = 0.05,
+            vibrancy_darkness = is_light and 0.04 or 0.06,
         }
     end
 
     local tint_rgb = is_light
-        and blend_hex("f4f8ff", palette.primary, 0.12)
-        or blend_hex(palette.surface, blend_hex("d8e6f8", palette.primary, 0.35), 0.35)
-    local tint_alpha = is_light and "5a" or "38"
+        and blend_hex("f6f9ff", palette.primary, 0.10)
+        or blend_hex(palette.surface, blend_hex("c6d8ec", palette.primary, 0.42), 0.24)
+    local tint_alpha = is_light and "62" or "3f"
 
     return {
         enabled = true,
         variant = VARIANT_ACRYLIC,
-        size = 7,
-        passes = 2,
+        size = 8,
+        passes = 3,
         ignore_opacity = true,
         new_optimizations = true,
         special = false,
         popups = true,
         popups_ignorealpha = 0.15,
-        noise = is_light and 0.012 or 0.014,
-        contrast = is_light and 0.95 or 1.00,
-        brightness = is_light and 1.10 or 0.95,
-        vibrancy = is_light and 0.18 or 0.22,
-        vibrancy_darkness = is_light and 0.05 or 0.16,
+        noise = is_light and 0.010 or 0.011,
+        contrast = is_light and 0.96 or 1.04,
+        brightness = is_light and 1.08 or 0.92,
+        vibrancy = is_light and 0.20 or 0.24,
+        vibrancy_darkness = is_light and 0.04 or 0.14,
         acrylic = {
-            refraction = 28,
-            bulb = 72,
-            clarity = is_light and 0.28 or 0.26,
-            aberration = 0.022,
+            refraction = is_light and 28 or 30,
+            bulb = 74,
+            clarity = 0.08,
+            aberration = is_light and 0.016 or 0.018,
             tint = "rgba(" .. tint_rgb .. tint_alpha .. ")",
         },
     }
@@ -125,18 +129,18 @@ local function build_borders(is_light, palette)
         return {
             active_border = {
                 colors = {
-                    "rgba(ffffffe0)",
-                    "rgba(ffffff55)",
-                    "rgba(" .. palette.primary .. "99)",
-                    "rgba(ffffffc8)",
+                    "rgba(ffffffeb)",
+                    "rgba(ffffff66)",
+                    "rgba(" .. palette.primary .. "a8)",
+                    "rgba(ffffffd4)",
                 },
                 angle = 45,
             },
             inactive_border = {
                 colors = {
-                    "rgba(ffffff8c)",
-                    "rgba(ffffff33)",
-                    "rgba(ffffff70)",
+                    "rgba(ffffff99)",
+                    "rgba(" .. palette.surface .. "4d)",
+                    "rgba(ffffff7a)",
                 },
                 angle = 45,
             },
@@ -146,25 +150,25 @@ local function build_borders(is_light, palette)
     return {
         active_border = {
             colors = {
-                "rgba(ffffffb8)",
-                "rgba(ffffff36)",
-                "rgba(" .. palette.primary .. "a0)",
-                "rgba(ffffff8c)",
+                "rgba(ffffffcc)",
+                "rgba(ffffff2b)",
+                "rgba(" .. palette.primary .. "b0)",
+                "rgba(ffffff8a)",
             },
             angle = 45,
         },
         inactive_border = {
             colors = {
-                "rgba(ffffff52)",
-                "rgba(" .. palette.surface .. "5c)",
-                "rgba(ffffff36)",
+                "rgba(ffffff59)",
+                "rgba(" .. palette.surface .. "6b)",
+                "rgba(ffffff33)",
             },
             angle = 45,
         },
     }
 end
 
-local function build_glow(use_acrylic, is_light)
+local function build_glow(use_acrylic, is_light, palette)
     if not use_acrylic then
         return { enabled = false }
     end
@@ -172,21 +176,21 @@ local function build_glow(use_acrylic, is_light)
     if is_light then
         return {
             enabled = true,
-            range = 12,
+            range = 11,
             render_power = 2,
             color = {
                 colors = {
-                    "rgba(ffffff78)",
-                    "rgba(ffffff18)",
-                    "rgba(ffffff52)",
+                    "rgba(ffffff82)",
+                    "rgba(ffffff1c)",
+                    "rgba(" .. blend_hex("ffffff", palette.primary, 0.25) .. "5c)",
                 },
                 angle = 45,
             },
             color_inactive = {
                 colors = {
-                    "rgba(ffffff40)",
+                    "rgba(ffffff45)",
                     "rgba(ffffff0d)",
-                    "rgba(ffffff2b)",
+                    "rgba(ffffff2e)",
                 },
                 angle = 45,
             },
@@ -195,23 +199,97 @@ local function build_glow(use_acrylic, is_light)
 
     return {
         enabled = true,
-        range = 12,
+        range = 11,
         render_power = 2,
         color = {
             colors = {
-                "rgba(ffffff58)",
-                "rgba(ffffff12)",
-                "rgba(ffffff3a)",
+                "rgba(ffffff5c)",
+                "rgba(ffffff10)",
+                "rgba(" .. blend_hex("ffffff", palette.primary, 0.35) .. "42)",
             },
             angle = 45,
         },
         color_inactive = {
             colors = {
-                "rgba(ffffff29)",
+                "rgba(ffffff26)",
                 "rgba(ffffff08)",
-                "rgba(ffffff1c)",
+                "rgba(ffffff1a)",
             },
             angle = 45,
+        },
+    }
+end
+
+local function build_shadow(enabled, is_light)
+    if not enabled then
+        return { enabled = false }
+    end
+
+    return {
+        enabled = true,
+        range = 22,
+        render_power = 3,
+        offset = { 0, 6 },
+        color = is_light and "rgba(0000002e)" or "rgba(00000042)",
+        color_inactive = is_light and "rgba(0000001a)" or "rgba(00000026)",
+    }
+end
+
+local function build_group(is_light, palette, use_groupbar_blur)
+    local active_top = is_light
+        and blend_hex("ffffff", palette.primary, 0.26)
+        or blend_hex(palette.surface, palette.primary, 0.36)
+    local active_bottom = is_light
+        and blend_hex("ffffff", palette.secondary, 0.18)
+        or blend_hex(palette.surface, palette.secondary, 0.22)
+    local inactive_bg = is_light
+        and blend_hex(palette.surface, "ffffff", 0.35)
+        or blend_hex(palette.surface, palette.on_surface, 0.08)
+    local locked_inactive_bg = blend_hex(palette.surface, palette.error, is_light and 0.14 or 0.16)
+
+    local active_alpha   = is_light and "d9" or "cc"
+    local inactive_alpha = is_light and "9e" or "8f"
+    local border_glint   = is_light and "rgba(ffffffe0)" or "rgba(ffffffb8)"
+    local border_accent  = "rgba(" .. palette.primary .. (is_light and "b3)" or "b8)")
+    local border_muted   = is_light
+        and ("rgba(" .. blend_hex("ffffff", palette.surface, 0.25) .. "80)")
+        or ("rgba(" .. blend_hex(palette.surface, "ffffff", 0.18) .. "6b)")
+    local error_glint = blend_hex(palette.error, "ffffff", is_light and 0.25 or 0.18)
+
+    return {
+        col = {
+            border_active = {
+                colors = { border_glint, border_accent },
+                angle = 45,
+            },
+            border_inactive = border_muted,
+            border_locked_active = {
+                colors = {
+                    "rgba(" .. palette.error .. "d9)",
+                    "rgba(" .. error_glint .. "b3)",
+                },
+                angle = 45,
+            },
+            border_locked_inactive = "rgba(" .. blend_hex(palette.surface, palette.error, 0.28) .. "66)",
+        },
+        groupbar = {
+            blur = use_groupbar_blur,
+            col = {
+                active = {
+                    colors = {
+                        "rgba(" .. active_top .. active_alpha .. ")",
+                        "rgba(" .. active_bottom .. active_alpha .. ")",
+                    },
+                    angle = 90,
+                },
+                inactive = "rgba(" .. inactive_bg .. inactive_alpha .. ")",
+                locked_active = "rgba(" .. palette.error .. "d9)",
+                locked_inactive = "rgba(" .. locked_inactive_bg .. (is_light and "9e)" or "8c)"),
+            },
+            text_color = "rgba(" .. palette.on_surface .. "f2)",
+            text_color_inactive = "rgba(" .. palette.on_surface .. (is_light and "b8)" or "b3)"),
+            text_color_locked_active = "rgba(" .. palette.on_error .. "f2)",
+            text_color_locked_inactive = "rgba(" .. palette.on_surface .. (is_light and "a6)" or "9e)"),
         },
     }
 end
@@ -247,23 +325,17 @@ function M.apply(reload_palette, from_bypass)
     local is_light = hex_luma(palette.surface) >= 0.5
     local use_acrylic = M.is_active()
 
-    local shadow_cfg = eco_bypass
-        and { enabled = false }
-        or {
-            enabled = true,
-            range = 18,
-            render_power = 2,
-            color = "rgba(00000033)",
-        }
-
     hl.config({
         general = {
             col = build_borders(is_light, palette),
         },
+        group = build_group(is_light, palette, not eco_bypass),
         decoration = {
+            dim_inactive = not gaming_bypass,
+            dim_strength = 0.06,
             blur = build_blur_config(use_acrylic, is_light, palette),
-            glow = build_glow(use_acrylic, is_light),
-            shadow = shadow_cfg,
+            glow = build_glow(use_acrylic, is_light, palette),
+            shadow = build_shadow(not eco_bypass, is_light),
         },
     })
 end

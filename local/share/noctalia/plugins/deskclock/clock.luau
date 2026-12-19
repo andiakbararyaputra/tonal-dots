@@ -41,7 +41,7 @@ local function sanitizeArg(s)
 end
 
 local function render(force)
-  local dateStr = noctalia.formatTime("{:%A, %d %B %Y}")
+  local dateStr = noctalia.formatTime("{:%A  ·  %d %B}")
   local timeStr = noctalia.formatTime("{:%H:%M}")
   local sig = pomoSig(pomo)
   if not force and dateStr == lastDate and timeStr == lastTime and sig == lastPomoSig then
@@ -51,40 +51,77 @@ local function render(force)
   lastTime = timeStr
   lastPomoSig = sig
 
-  local rows = {
-    ui.label({
-      text = dateStr,
-      fontSize = 16,
-      fontWeight = "medium",
-      color = "on_surface/0.78",
-    }),
-    ui.label({
+  local hourStr, minStr = string.match(timeStr, "^(%d+):(%d+)$")
+  local timeWidget
+  if hourStr and minStr then
+    timeWidget = ui.row({ gap = 4, align = "center", justify = "center" }, {
+      ui.label({
+        text = hourStr,
+        fontSize = 72,
+        fontWeight = "bold",
+        fontFamily = "Adwaita Sans",
+        color = "on_surface",
+      }),
+      ui.column({ gap = 12, paddingH = 5, align = "center", justify = "center" }, {
+        ui.row({ width = 9, height = 9, radius = 999, fill = "primary" }, {}),
+        ui.row({ width = 9, height = 9, radius = 999, fill = "primary" }, {}),
+      }),
+      ui.label({
+        text = minStr,
+        fontSize = 72,
+        fontWeight = "bold",
+        fontFamily = "Adwaita Sans",
+        color = "on_surface",
+      }),
+    })
+  else
+    timeWidget = ui.label({
       text = timeStr,
-      fontSize = 68,
+      fontSize = 72,
       fontWeight = "bold",
-      fontFamily = "JetBrainsMono Nerd Font Propo",
+      fontFamily = "Adwaita Sans",
       color = "on_surface",
+    })
+  end
+
+  local rows = {
+    ui.row({
+      fill = "surface_container/0.54",
+      radius = 999,
+      paddingH = 14,
+      paddingV = 4,
+      align = "center",
+      justify = "center",
+    }, {
+      ui.label({
+        text = dateStr,
+        fontSize = 13,
+        fontWeight = "semibold",
+        fontFamily = "Adwaita Sans",
+        color = "on_surface/0.92",
+      }),
     }),
+    timeWidget,
   }
 
   if type(pomo) == "table" and pomo.active == true then
     local paused = pomo.paused == true
-    local fill = paused and (pomoHovered and "on_surface/0.16" or "on_surface/0.10")
-      or (pomoHovered and "primary/0.26" or "primary/0.16")
-    local fg = paused and "on_surface/0.55" or "on_surface/0.92"
-    local iconColor = paused and "on_surface/0.55" or "primary"
+    local fill = paused and (pomoHovered and "surface_container/0.72" or "surface_container/0.52")
+      or (pomoHovered and "surface_container/0.76" or "surface_container/0.62")
+    local fg = paused and "on_surface/0.68" or "on_surface/0.95"
+    local iconColor = paused and "on_surface/0.68" or "primary"
     table.insert(rows, ui.row({
       fill = fill,
-      radius = 12,
-      paddingH = 10,
-      height = 24,
+      radius = 999,
+      paddingH = 12,
+      paddingV = 5,
       gap = 6,
       align = "center",
       justify = "center",
       onHover = "onPomoHover",
       onClick = "onPomoClicked",
     }, {
-      ui.glyph({ name = paused and "player-pause" or "alarm", size = 13, color = iconColor }),
+      ui.glyph({ name = paused and "player-pause" or "clock", size = 13, color = iconColor }),
       ui.label({
         text = common.formatDuration(pomo.remainingSec),
         fontSize = 12,
@@ -113,7 +150,7 @@ local function render(force)
       if count > 1 then
         table.insert(itemChildren, ui.row({
           fill = isHovered and "primary" or "primary/0.85",
-          radius = 8,
+          radius = 999,
           paddingH = 5,
           height = 16,
           align = "center",
@@ -130,10 +167,10 @@ local function render(force)
 
       table.insert(icons, ui.row({
         key = appKey,
-        fill = isHovered and "on_surface/0.20" or "on_surface/0.10",
-        radius = 12,
-        paddingH = 8,
-        height = 30,
+        fill = isHovered and "surface_container/0.72" or "surface_container/0.56",
+        radius = 999,
+        paddingH = 10,
+        paddingV = 5,
         gap = 5,
         align = "center",
         justify = "center",
@@ -168,10 +205,10 @@ local function render(force)
       local count = hovered.count or 1
       local caption = count > 1 and (hovered.name .. " · " .. tostring(count)) or hovered.name
       table.insert(rows, ui.row({
-        fill = "on_surface/0.12",
-        radius = 10,
-        paddingH = 8,
-        height = 20,
+        fill = "surface_container/0.60",
+        radius = 999,
+        paddingH = 10,
+        paddingV = 3,
         align = "center",
         justify = "center",
       }, {
@@ -179,7 +216,7 @@ local function render(force)
           text = caption,
           fontSize = 11,
           fontWeight = "medium",
-          color = "on_surface/0.82",
+          color = "on_surface/0.90",
         }),
       }))
     end
@@ -187,10 +224,10 @@ local function render(force)
 
   if type(mediaText) == "string" and mediaText ~= "" then
     table.insert(rows, ui.row({
-      fill = mediaHovered and "on_surface/0.18" or "on_surface/0.10",
-      radius = 12,
-      paddingH = 10,
-      height = 24,
+      fill = mediaHovered and "surface_container/0.72" or "surface_container/0.58",
+      radius = 999,
+      paddingH = 14,
+      paddingV = 5,
       gap = 6,
       align = "center",
       justify = "center",
@@ -202,7 +239,7 @@ local function render(force)
         text = mediaText,
         fontSize = 12,
         fontWeight = "medium",
-        color = mediaHovered and "on_surface/0.95" or "on_surface/0.82",
+        color = mediaHovered and "on_surface/0.98" or "on_surface/0.88",
         maxLines = 1,
         maxWidth = 380,
       }),

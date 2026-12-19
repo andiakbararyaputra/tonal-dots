@@ -19,12 +19,37 @@ messagedialog.background {
     background-color: alpha(@window_bg_color, 0.58);
 }
 
+dialog.background,
+messagedialog.background {
+    background-color: alpha(@dialog_bg_color, 0.64);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+dialog.floating.background {
+    border: 1px solid rgba(255, 255, 255, 0.56);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.80),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.24),
+        0 12px 32px rgba(0, 0, 0, 0.12),
+        0 3px 10px rgba(0, 0, 0, 0.06);
+}
+
 .view:not(:selected),
 textview,
 textview > text:not(:selected),
 listview,
 gridview {
     background-color: alpha(@view_bg_color, 0.54);
+}
+
+list > row,
+listview > row,
+gridview > child,
+flowbox > flowboxchild,
+button,
+tabbar tab,
+notebook > header tab {
+    transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .view:selected,
@@ -37,7 +62,7 @@ listview > row:selected,
 gridview > child:selected,
 flowbox > flowboxchild:selected,
 list > row:selected {
-    background-color: alpha(@accent_bg_color, 0.28);
+    background-color: alpha(@accent_bg_color, 0.30);
     color: @view_fg_color;
 }
 
@@ -47,7 +72,7 @@ listview > row:selected:hover,
 gridview > child:selected:hover,
 flowbox > flowboxchild:selected:hover,
 list > row:selected:hover {
-    background-color: alpha(@accent_bg_color, 0.36);
+    background-color: alpha(@accent_bg_color, 0.38);
 }
 
 .view:selected:backdrop,
@@ -58,7 +83,7 @@ listview > row:selected:backdrop,
 gridview > child:selected:backdrop,
 flowbox > flowboxchild:selected:backdrop,
 list > row:selected:backdrop {
-    background-color: alpha(@accent_bg_color, 0.18);
+    background-color: alpha(@accent_bg_color, 0.20);
     color: @view_fg_color;
 }
 
@@ -69,14 +94,24 @@ popover.menu listview > row:selected {
 
 headerbar {
     background-color: alpha(@headerbar_bg_color, 0.48);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.35);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.42);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.62), inset 0 -1px 0 rgba(0, 0, 0, 0.04);
+}
+
+headerbar:backdrop {
+    background-color: alpha(@window_bg_color, 0.48);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42);
 }
 
 .navigation-sidebar,
 sidebar {
     background-color: alpha(@sidebar_bg_color, 0.46);
-    border-right: 1px solid rgba(255, 255, 255, 0.38);
+    border-right: 1px solid rgba(255, 255, 255, 0.40);
+}
+
+.navigation-sidebar:backdrop,
+sidebar:backdrop {
+    background-color: alpha(@window_bg_color, 0.46);
 }
 
 .card,
@@ -84,24 +119,33 @@ sidebar {
 frame > border {
     background-color: alpha(@card_bg_color, 0.52);
     border-radius: 18px;
-    border: 1px solid rgba(255, 255, 255, 0.52);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.70), 0 4px 16px rgba(0, 0, 0, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.54);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.78),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.20),
+        0 6px 20px rgba(0, 0, 0, 0.08),
+        0 2px 6px rgba(0, 0, 0, 0.04);
 }
 
 button:not(.flat):not(.suggested-action):not(.destructive-action):not(:checked):not(:active),
 entry,
+spinbutton,
 tabbar tab:not(:selected),
 notebook > header tab:not(:checked) {
     background-color: alpha(@card_bg_color, 0.56);
     border-radius: 14px;
     border: 1px solid rgba(255, 255, 255, 0.50);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.68);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.74);
+    transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 button:not(.flat):not(.suggested-action):not(.destructive-action):not(:checked):not(:active):hover,
+entry:hover,
+spinbutton:hover,
 tabbar tab:not(:selected):hover,
 notebook > header tab:not(:checked):hover {
     background-color: alpha(@card_bg_color, 0.72);
+    border-color: rgba(255, 255, 255, 0.72);
 }
 
 button:not(.flat):not(.suggested-action):not(.destructive-action):checked,
@@ -110,8 +154,8 @@ tabbar tab:selected,
 notebook > header tab:checked {
     background-color: alpha(@accent_bg_color, 0.24);
     border-radius: 14px;
-    border: 1px solid alpha(@accent_bg_color, 0.45);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.70);
+    border: 1px solid alpha(@accent_bg_color, 0.46);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.74);
 }
 
 button:not(.flat):not(.suggested-action):not(.destructive-action):checked:hover,
@@ -119,6 +163,22 @@ button:not(.flat):not(.suggested-action):not(.destructive-action):active:hover,
 tabbar tab:selected:hover,
 notebook > header tab:checked:hover {
     background-color: alpha(@accent_bg_color, 0.32);
+    border-color: alpha(@accent_bg_color, 0.58);
+}
+
+entry:focus-within,
+entry:focus,
+spinbutton:focus-within,
+spinbutton:focus {
+    border-color: alpha(@accent_bg_color, 0.74);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 0 0 2px alpha(@accent_bg_color, 0.22);
+    outline-style: none;
+}
+
+button.suggested-action,
+button.destructive-action {
+    border-radius: 14px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.58);
 }
 
 .pill {
@@ -128,10 +188,41 @@ notebook > header tab:checked:hover {
 popover.background > contents {
     background-color: alpha(@popover_bg_color, 0.70);
     border-radius: 18px;
-    border: 1px solid rgba(255, 255, 255, 0.55);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.70), 0 8px 24px rgba(0, 0, 0, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.58);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.80),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.24),
+        0 12px 32px rgba(0, 0, 0, 0.12),
+        0 3px 10px rgba(0, 0, 0, 0.06);
 }
 
 popover.background > arrow {
     background-color: alpha(@popover_bg_color, 0.70);
+    border: 1px solid rgba(255, 255, 255, 0.58);
+}
+
+scrollbar,
+scrollbar trough {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+}
+
+scrollbar slider {
+    background-color: rgba(0, 0, 0, 0.20);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    min-width: 6px;
+    min-height: 6px;
+    transition: background-color 140ms ease;
+}
+
+scrollbar slider:hover {
+    background-color: rgba(0, 0, 0, 0.36);
+}
+
+scrollbar slider:active {
+    background-color: alpha(@accent_bg_color, 0.62);
 }
