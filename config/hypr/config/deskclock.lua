@@ -312,7 +312,7 @@ evaluate = function(force, from_timer)
         occluded_hidden = true
         mode_hidden = false
         hl.exec_cmd("noctalia msg desktop-widgets-hide")
-    elseif not all_opaque_occluded and (occluded_hidden or mode_hidden) then
+    elseif not all_opaque_occluded and (occluded_hidden or mode_hidden or force == true) then
         occluded_hidden = false
         mode_hidden = false
         hl.exec_cmd("noctalia msg desktop-widgets-show")
@@ -332,13 +332,13 @@ evaluate = function(force, from_timer)
 end
 
 local function schedule_eval()
-    if not debounce_timer then
-        debounce_timer = hl.timer(function()
-            evaluate(false)
-        end, { timeout = DEBOUNCE_MS, type = "oneshot" })
-    else
-        debounce_timer:set_enabled(true)
+    if debounce_timer then
+        debounce_timer:set_enabled(false)
     end
+    debounce_timer = hl.timer(function()
+        debounce_timer = nil
+        evaluate(false)
+    end, { timeout = DEBOUNCE_MS, type = "oneshot" })
 end
 
 local function sync_status()
