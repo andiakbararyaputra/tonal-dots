@@ -549,6 +549,12 @@ hl.layer_rule({
     animation = "slide top",
 })
 
+hl.layer_rule({
+    name = "noctalia-anim-bar-media-rail",
+    match = { namespace = "^noctalia-bar-media_rail.*" },
+    animation = "slide right",
+})
+
 function M.get_preset()
     return read_preset_id()
 end

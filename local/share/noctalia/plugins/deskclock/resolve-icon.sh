@@ -51,7 +51,7 @@ if [[ -z "$desktop" ]] && ((${#appdirs[@]} > 0)); then
             [[ -n "$cand_icon" ]] && icon="$cand_icon"
             break
         fi
-    done < <(grep -rilF -e "StartupWMClass=$name" -e "Name=$name" "${appdirs[@]}" 2>/dev/null)
+    done < <(grep -rilF --include='*.desktop' -e "StartupWMClass=$name" -e "Name=$name" "${appdirs[@]}" 2>/dev/null)
 elif [[ -n "$desktop" ]]; then
     found=""
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -63,7 +63,10 @@ elif [[ -n "$desktop" ]]; then
     [[ -n "$found" ]] && icon="$found"
 fi
 
+icon="${icon%$'\r'}"
 [[ "$icon" == /* && -f "$icon" ]] && { printf '%s\n' "$icon"; exit 0; }
+icon="${icon%.png}"
+icon="${icon%.svg}"
 
 for theme in Papirus-Dark Papirus hicolor breeze Adwaita; do
     for base in "$HOME/.local/share/icons" /usr/share/icons; do

@@ -205,3 +205,4 @@ hl.bind(mainMod .. " + CONTROL + mouse_down", hl.dsp.focus({ workspace = "m+1" }
 -- Special workspace (scratchpad)
 hl.bind(mainMod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special" }), { desc = "[Workspace] Move window to scratchpad" })
 hl.bind(mainMod .. " + S",         hl.dsp.workspace.toggle_special(), { desc = "[Workspace] Toggle scratchpad overlay" })
+hl.bind(mainMod .. " + ALT + L",   hl.dsp.exec_cmd(homeDir .. "/.config/hypr/scripts/quick-hub.sh --presets"), { desc = "[Workspace] Open workspace layout presets" })

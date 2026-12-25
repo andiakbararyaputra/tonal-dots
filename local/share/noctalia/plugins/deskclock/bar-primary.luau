@@ -3,24 +3,33 @@
 
 local common = require("./lib/common.luau")
 
-local STATS_POLL_MS = 3000
-local ECO_STATS_POLL_MS = 5000
+local STATS_POLL_MS = 4000
+local ECO_STATS_POLL_MS = 6000
 local LOCKED_POLL_MS = 3600000
 local setIntervalOnce = common.makeIntervalSetter()
 local statsBuf = {}
+local cachedOutput = nil
+local lastCovered = nil
 local lastMode = nil
 local lastTime = nil
 local lastSig = nil
 local lastEco = common.isEco()
 local lastLocked = common.locked()
 
+local function getOutput()
+  if cachedOutput == nil and barWidget.outputName then
+    cachedOutput = barWidget.outputName()
+  end
+  return cachedOutput
+end
+
 local function render(force)
   if lastLocked then
     setIntervalOnce(LOCKED_POLL_MS)
     return
   end
-  local outName = barWidget.outputName and barWidget.outputName() or nil
-  local isCovered = common.covered(outName)
+  local isCovered = common.covered(getOutput())
+  lastCovered = isCovered
   if isCovered then
     local timeStr = noctalia.formatTime("{:%a, %d/%m/%y %H:%M}")
     setIntervalOnce(common.msToNextMinute())
@@ -59,13 +68,18 @@ end
 
 -- Same targets as the built-in clock and sysmon widgets
 function onClick()
-  local outName = barWidget.outputName and barWidget.outputName() or nil
-  local tab = common.covered(outName) and "calendar" or "system"
+  local tab = common.covered(getOutput()) and "calendar" or "system"
   noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "control-center", tab })
 end
 
 noctalia.state.watch("deskclock.covered", function()
-  render(false)
+  if lastLocked then
+    return
+  end
+  local isCovered = common.covered(getOutput())
+  if isCovered ~= lastCovered then
+    render(false)
+  end
 end)
 
 noctalia.state.watch("deskclock.locked", function(value)
@@ -80,7 +94,9 @@ noctalia.state.watch("deskclock.status", function(value)
   local eco = type(value) == "table" and value.eco == true
   if eco ~= lastEco then
     lastEco = eco
-    render(false)
+    if not lastLocked and lastMode ~= "clock" then
+      render(false)
+    end
   end
 end)
 

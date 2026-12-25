@@ -8,28 +8,32 @@ local IDLE_POLL_MS = 3600000
 local POMO_POLL_MS = 1000
 local DEFAULT_POMO_MINS = 25
 local IPC_DEBOUNCE_MS = 250
+local EMPTY = {}
 local setIntervalOnce = common.makeIntervalSetter()
 
 local function getState()
   local s = noctalia.state.get("deskclock.status")
-  return type(s) == "table" and s or {}
+  return type(s) == "table" and s or EMPTY
 end
 
 local function getBadges()
   local b = noctalia.state.get("deskclock.badges")
-  return type(b) == "table" and b or {}
+  return type(b) == "table" and b or EMPTY
 end
 
 local function getPomo()
   local p = noctalia.state.get("deskclock.pomo")
-  return type(p) == "table" and p or {}
+  return type(p) == "table" and p or EMPTY
 end
 
 local curStatus = getState()
 local curBadges = getBadges()
 local curPomo = getPomo()
+local lastLocked = common.locked()
 local lastVisible = nil
 local lastSig = nil
+local lastStatusRaw = nil
+local lastBadgesRaw = nil
 
 local function isPomoRunning(p)
   return p.active == true and p.paused ~= true
@@ -137,6 +141,9 @@ local function render()
   local b = curBadges
   local p = curPomo
   setIntervalOnce(isPomoRunning(p) and POMO_POLL_MS or IDLE_POLL_MS)
+  if lastLocked then
+    return
+  end
 
   local gaming = s.gaming == true
   local dnd = s.dnd == true
@@ -387,9 +394,15 @@ function onIpc(event, payload)
       return
     elseif string.sub(event, 1, 7) == "badges:" or (event == "badges" and type(payload) == "string") then
       local badgeRaw = (event == "badges") and payload or string.sub(event, 8)
+      if badgeRaw == lastBadgesRaw then
+        return
+      end
       local nextBadges = parseBadges(badgeRaw)
-      if nextBadges and not badgesEqual(getBadges(), nextBadges) then
-        noctalia.state.set("deskclock.badges", nextBadges)
+      if nextBadges then
+        lastBadgesRaw = badgeRaw
+        if not badgesEqual(getBadges(), nextBadges) then
+          noctalia.state.set("deskclock.badges", nextBadges)
+        end
       end
       return
     elseif string.sub(event, 1, 4) == "set:" then
@@ -403,9 +416,15 @@ function onIpc(event, payload)
       return
     end
   end
+  if raw == nil or raw == lastStatusRaw then
+    return
+  end
   local nextState = parsePayload(raw)
-  if nextState and not statesEqual(getState(), nextState) then
-    noctalia.state.set("deskclock.status", nextState)
+  if nextState then
+    lastStatusRaw = raw
+    if not statesEqual(getState(), nextState) then
+      noctalia.state.set("deskclock.status", nextState)
+    end
   end
 end
 
@@ -426,18 +445,28 @@ function onScratchpadClicked()
 end
 
 noctalia.state.watch("deskclock.status", function(value)
-  curStatus = type(value) == "table" and value or {}
+  curStatus = type(value) == "table" and value or EMPTY
   render()
 end)
 
 noctalia.state.watch("deskclock.badges", function(value)
-  curBadges = type(value) == "table" and value or {}
+  curBadges = type(value) == "table" and value or EMPTY
   render()
 end)
 
 noctalia.state.watch("deskclock.pomo", function(value)
-  curPomo = type(value) == "table" and value or {}
+  curPomo = type(value) == "table" and value or EMPTY
   render()
+end)
+
+noctalia.state.watch("deskclock.locked", function(value)
+  local locked = value == true
+  if locked ~= lastLocked then
+    lastLocked = locked
+    if not locked then
+      render()
+    end
+  end
 end)
 
 render()

@@ -2,18 +2,22 @@
 -- Sets DND + Caffeine + hides desktop widgets + applies adaptive power profile,
 -- then restores prior DND/caffeine/widgets/profile on exit without blocking Hyprland.
 
-local RUNTIME_DIR   = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
+local RUNTIME_DIR        = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
 local ACTIVE_FILE        = RUNTIME_DIR .. "/tonal-gamemode-active"
 local META_FILE          = RUNTIME_DIR .. "/tonal-gamemode-meta"
+local ECO_FILE           = RUNTIME_DIR .. "/tonal-eco-active"
 local PREV_DND_FILE      = RUNTIME_DIR .. "/tonal-gamemode-prev-dnd"
 local CAFFEINE_FILE      = RUNTIME_DIR .. "/tonal-caffeine-active"
 local PREV_CAFFEINE_FILE = RUNTIME_DIR .. "/tonal-gamemode-prev-caffeine"
 local POWER_HOOK         = (os.getenv("HOME") or "") .. "/.config/noctalia/hooks/power-profile.sh"
 local STATUS_HOOK        = (os.getenv("HOME") or "") .. "/.config/noctalia/hooks/sync-status.sh"
+local LEAVE_FALLBACK_MS  = 1500
 
 local M = {}
 local active = false
 local manual_mode = false
+local leaving = false
+local leave_gen = 0
 
 local function file_exists(path)
     local f = io.open(path, "r")
@@ -70,6 +74,21 @@ local function sh_quote(s)
     return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
 end
 
+local function is_eco_active()
+    local eco = package.loaded["config.ecomode"]
+    if type(eco) == "table" and type(eco.is_active) == "function" then
+        return eco.is_active()
+    end
+    return file_exists(ECO_FILE)
+end
+
+local function cancel_sync_timer()
+    if M.sync_timer then
+        M.sync_timer:set_enabled(false)
+        M.sync_timer = nil
+    end
+end
+
 function M.enter(manual, notify)
     if active then
         if manual then
@@ -78,9 +97,16 @@ function M.enter(manual, notify)
         end
         return
     end
+    leave_gen = leave_gen + 1
+    leaving = false
+    cancel_sync_timer()
     active = true
     manual_mode = (manual == true)
     write_state()
+    local dc = package.loaded["config.deskclock"]
+    if type(dc) == "table" and type(dc.set_mode_hidden) == "function" then
+        dc.set_mode_hidden(true)
+    end
     -- Set gaming bypass before leaving Eco Mode so glass.set_eco_bypass(false) never
     -- flashes Acrylic/glow/dim_inactive on for a frame while entering Gaming Mode.
     local glass = get_module("config.glass")
@@ -122,10 +148,26 @@ function M.enter(manual, notify)
     ))
 end
 
+function M.finish_leave(gen)
+    if gen ~= nil and gen ~= leave_gen then return end
+    cancel_sync_timer()
+    leaving = false
+    if active or file_exists(ACTIVE_FILE) or is_eco_active() then
+        return
+    end
+    local dc = get_module("config.deskclock")
+    if dc and type(dc.sync) == "function" then
+        dc.sync(true)
+    end
+end
+
 function M.leave(notify)
     if not active then return end
     active = false
     manual_mode = false
+    leaving = true
+    leave_gen = leave_gen + 1
+    local gen = leave_gen
     os.remove(ACTIVE_FILE)
     os.remove(META_FILE)
     local glass = get_module("config.glass")
@@ -147,6 +189,11 @@ function M.leave(notify)
         os.remove(CAFFEINE_FILE)
         caffeine_cmd = "noctalia msg caffeine-disable; "
     end
+    local finish_lua = string.format(
+        'local gm = package.loaded["config.gamemode"]; if gm and gm.finish_leave then gm.finish_leave(%d) else local dc = package.loaded["config.deskclock"]; if dc and dc.sync then dc.sync(true) end end',
+        gen
+    )
+    local finish_cmd = "; hyprctl eval " .. sh_quote(finish_lua)
     local notify_cmd = notify and "; noctalia msg osd-show device-gamepad-2 'Gaming Mode: Off'" or ""
     hl.exec_cmd(string.format(
         "sh -c %s >/dev/null 2>&1",
@@ -160,18 +207,18 @@ function M.leave(notify)
             "fi; " ..
             "noctalia msg notification-dnd-set \"$prev\"; " ..
             caffeine_cmd ..
-            "noctalia msg desktop-widgets-show; " ..
             sh_quote(POWER_HOOK) .. "; " ..
             sh_quote(STATUS_HOOK) ..
+            finish_cmd ..
             notify_cmd
         )
     ))
-    if M.sync_timer then M.sync_timer:set_enabled(false) end
+    -- Safety fallback in case hyprctl eval in the shell fails to run finish_leave.
+    cancel_sync_timer()
     M.sync_timer = hl.timer(function()
         M.sync_timer = nil
-        local dc = get_module("config.deskclock")
-        if dc and dc.sync then dc.sync(true) end
-    end, { timeout = 250, type = "oneshot" })
+        M.finish_leave(gen)
+    end, { timeout = LEAVE_FALLBACK_MS, type = "oneshot" })
 end
 
 function M.toggle()
@@ -185,6 +232,10 @@ end
 
 function M.is_active()
     return active
+end
+
+function M.is_leaving()
+    return leaving
 end
 
 read_meta()

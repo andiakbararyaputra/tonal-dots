@@ -8,18 +8,10 @@ out="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr-pip-playing"
 exec 9>"$out.lock"
 flock -n 9 || exit 0
 
-# Only rewrite and notify when the combined list actually changes
-merge() {
-    {
-        flock 8
-        local new
-        new=$(cat "$out.mpris" "$out.audio" 2>/dev/null | sort -un)
-        [[ -f $out && $new == "$(<"$out")" ]] && return
-        printf '%s\n' "$new" >"$out.tmp" && mv -f "$out.tmp" "$out"
-        hyprctl eval 'local m = package.loaded["config.autopip"]; if m and m.playing_changed then m.playing_changed() end' \
-            >/dev/null 2>&1
-    } 8>"$out.merge.lock"
-}
+HAS_NOCTALIA=0; command -v noctalia >/dev/null 2>&1 && HAS_NOCTALIA=1
+HAS_JQ=0;       command -v jq       >/dev/null 2>&1 && HAS_JQ=1
+HAS_CURL=0;     command -v curl     >/dev/null 2>&1 && HAS_CURL=1
+HAS_PACTL=0;    command -v pactl    >/dev/null 2>&1 && HAS_PACTL=1
 
 read_all() {
     REPLY=""
@@ -29,20 +21,81 @@ read_all() {
     return 0
 }
 
+sorted_keys_into() {
+    local -n _sk_dst="$1"
+    local -n _sk_map="$2"
+    local -a _arr=("${!_sk_map[@]}")
+    local _n=${#_arr[@]} _i _j _key
+    if ((_n == 0)); then
+        _sk_dst=""
+        return 0
+    fi
+    # Numeric insertion sort (typically 1-5 PIDs); zero external forks.
+    for ((_i = 1; _i < _n; _i++)); do
+        _key="${_arr[_i]}"
+        _j=$((_i - 1))
+        while ((_j >= 0 && _arr[_j] > _key)); do
+            _arr[_j + 1]="${_arr[_j]}"
+            _j=$((_j - 1))
+        done
+        _arr[_j + 1]="$_key"
+    done
+    local IFS=$'\n'
+    _sk_dst="${_arr[*]}"
+}
+
+# Only rewrite and notify when the combined list actually changes
+merge() {
+    {
+        flock 8
+        local -A combined=()
+        local f line new="" cur=""
+        for f in "$out.mpris" "$out.audio"; do
+            [[ -s "$f" ]] || continue
+            while IFS= read -r line || [[ -n "$line" ]]; do
+                [[ "$line" =~ ^[0-9]+$ ]] && combined["$line"]=1
+            done < "$f"
+        done
+        sorted_keys_into new combined
+        if [[ -f "$out" ]]; then
+            read_all "$out"
+            cur="${REPLY%$'\n'}"
+            [[ "$new" == "$cur" ]] && return 0
+        fi
+        if [[ -n "$new" ]]; then
+            printf '%s\n' "$new" >"$out.tmp"
+        else
+            : >"$out.tmp"
+        fi
+        mv -f "$out.tmp" "$out"
+        hyprctl eval 'local m = package.loaded["config.autopip"]; if m and m.playing_changed then m.playing_changed() end' \
+            >/dev/null 2>&1 || true
+    } 8>"$out.merge.lock"
+}
+
 push_media() {
     local media="${1:-}" media_info="${2:-}"
-    read_all "$out.media"
-    if [[ ! -f "$out.media" || "$REPLY" != "$media" ]]; then
-        printf '%s' "$media" >"$out.media.tmp" && mv -f "$out.media.tmp" "$out.media"
-        command -v noctalia >/dev/null 2>&1 &&
-            noctalia msg plugin andiakbar/deskclock:barswap all "media:${media}" >/dev/null 2>&1 || true
+    if ((media_initialized == 0)) || [[ "$media" != "$last_media" ]]; then
+        read_all "$out.media"
+        if [[ ! -f "$out.media" || "$REPLY" != "$media" ]]; then
+            printf '%s' "$media" >"$out.media.tmp" && mv -f "$out.media.tmp" "$out.media"
+            if ((HAS_NOCTALIA)); then
+                noctalia msg plugin andiakbar/deskclock:barswap all media "$media" >/dev/null 2>&1 || true
+            fi
+        fi
+        last_media="$media"
     fi
-    read_all "$out.media_info"
-    if [[ ! -f "$out.media_info" || "$REPLY" != "$media_info" ]]; then
-        printf '%s' "$media_info" >"$out.media_info.tmp" && mv -f "$out.media_info.tmp" "$out.media_info"
-        command -v noctalia >/dev/null 2>&1 &&
-            noctalia msg plugin andiakbar/deskclock:barswap all "media_info:${media_info}" >/dev/null 2>&1 || true
+    if ((media_initialized == 0)) || [[ "$media_info" != "$last_media_info" ]]; then
+        read_all "$out.media_info"
+        if [[ ! -f "$out.media_info" || "$REPLY" != "$media_info" ]]; then
+            printf '%s' "$media_info" >"$out.media_info.tmp" && mv -f "$out.media_info.tmp" "$out.media_info"
+            if ((HAS_NOCTALIA)); then
+                noctalia msg plugin andiakbar/deskclock:barswap all media_info "$media_info" >/dev/null 2>&1 || true
+            fi
+        fi
+        last_media_info="$media_info"
     fi
+    media_initialized=1
 }
 
 urldecode() {
@@ -74,6 +127,7 @@ json_escape_simple() {
 
 resolve_art() {
     local art_url="${1:-}" art_path=""
+    REPLY=""
     [[ -n "$art_url" ]] || return 0
     if [[ "$art_url" == file://* ]]; then
         art_path="${art_url#file://}"
@@ -84,19 +138,19 @@ resolve_art() {
             urldecode "$art_path"
             art_path="$REPLY"
         fi
-        [[ -r "$art_path" ]] && printf '%s' "$art_path"
+        [[ -r "$art_path" ]] && REPLY="$art_path"
     elif [[ "$art_url" == http://* || "$art_url" == https://* ]]; then
-        command -v curl >/dev/null 2>&1 || return 0
+        ((HAS_CURL)) || return 0
         read_all "$out.art.url"
         if [[ -f "$out.art.url" && -s "$out.art" && "$REPLY" == "$art_url" ]]; then
-            printf '%s' "$out.art"
+            REPLY="$out.art"
             return 0
         fi
         rm -f "$out.art.tmp"
         if curl -fsSL --max-time 3 --max-filesize 2097152 -o "$out.art.tmp" "$art_url" 2>/dev/null && [[ -s "$out.art.tmp" ]]; then
             mv -f "$out.art.tmp" "$out.art"
             printf '%s' "$art_url" >"$out.art.url.tmp" && mv -f "$out.art.url.tmp" "$out.art.url"
-            printf '%s' "$out.art"
+            REPLY="$out.art"
         else
             rm -f "$out.art.tmp" "$out.art.url"
         fi
@@ -104,8 +158,10 @@ resolve_art() {
 }
 
 extract_media() {
-    local player="$1" parsed legacy title artist art_url art_path="" info="" j_title="" j_artist="" j_art=""
-    command -v jq >/dev/null 2>&1 || return 0
+    local player="$1" parsed legacy="" title="" artist="" art_url="" art_path="" info="" j_title="" j_artist="" j_art=""
+    EXTRACTED_MEDIA=""
+    EXTRACTED_INFO=""
+    ((HAS_JQ)) || return 0
     parsed=$(busctl --user get-property --json=short "$player" /org/mpris/MediaPlayer2 \
         org.mpris.MediaPlayer2.Player Metadata 2>/dev/null | jq -r '
         def clean: tostring | gsub("[\\r\\n\\t]+"; " ") | sub("^ +"; "") | sub(" +$"; "");
@@ -124,7 +180,8 @@ extract_media() {
         IFS= read -r art_url || true
     } <<<"$parsed"
     if [[ -n "$title" ]]; then
-        art_path=$(resolve_art "$art_url")
+        resolve_art "$art_url"
+        art_path="$REPLY"
         if json_escape_simple "$title"; then
             j_title="$REPLY"
             if json_escape_simple "$artist"; then
@@ -140,106 +197,246 @@ extract_media() {
                 '{title: $title, artist: $artist, art: $art}' 2>/dev/null) || info=""
         fi
     fi
-    printf '%s\n%s' "$legacy" "$info"
+    EXTRACTED_MEDIA="$legacy"
+    EXTRACTED_INFO="$info"
 }
 
+# Returns 0 if $out.mpris changed, 1 if unchanged (caller skips merge).
 mpris_scan() {
-    local name pid status media="" media_info="" extracted
+    local name pid status media="" media_info="" new_mpris=""
+    local -A pids_map=()
     while read -r name pid _; do
         [[ $name == org.mpris.MediaPlayer2.* ]] || continue
         status=$(busctl --user get-property "$name" /org/mpris/MediaPlayer2 \
             org.mpris.MediaPlayer2.Player PlaybackStatus 2>/dev/null) || continue
         [[ $status == 's "Playing"' ]] || continue
         if [[ -z "$media_info" ]]; then
-            extracted=$(extract_media "$name")
-            {
-                IFS= read -r media || true
-                IFS= read -r media_info || true
-            } <<<"$extracted"
+            extract_media "$name"
+            media="$EXTRACTED_MEDIA"
+            media_info="$EXTRACTED_INFO"
         fi
         if [[ "$pid" =~ ^[0-9]+$ ]]; then
-            echo "$pid"
+            pids_map["$pid"]=1
         else
             pid=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
                 org.freedesktop.DBus GetConnectionUnixProcessID s "$name" 2>/dev/null) || continue
-            echo "${pid#u }"
+            pid="${pid#u }"
+            [[ "$pid" =~ ^[0-9]+$ ]] && pids_map["$pid"]=1
         fi
-    done < <(busctl --user list --acquired --no-legend --no-pager 2>/dev/null) >"$out.mpris.tmp"
-    mv -f "$out.mpris.tmp" "$out.mpris"
+    done < <(busctl --user list --acquired --no-legend --no-pager 2>/dev/null)
+
     push_media "$media" "$media_info"
+    sorted_keys_into new_mpris pids_map
+
+    if ((mpris_initialized == 1)) && [[ "$new_mpris" == "$last_mpris" ]]; then
+        return 1
+    fi
+    mpris_initialized=1
+    last_mpris="$new_mpris"
+    if [[ -n "$new_mpris" ]]; then
+        printf '%s\n' "$new_mpris" >"$out.mpris.tmp"
+    else
+        : >"$out.mpris.tmp"
+    fi
+    mv -f "$out.mpris.tmp" "$out.mpris"
+    return 0
 }
 
 # Chromium/Electron play audio from a helper process; also report its ancestors running the same binary
-with_parents() {
-    local pid=$1 exe k v ppid
-    exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || return
+with_parents_into() {
+    local -n _wp_map="$1"
+    local pid="$2" exe k v ppid pexe
+    exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || return 0
     while ((pid > 1)); do
-        echo "$pid"
+        _wp_map["$pid"]=1
         [[ -r "/proc/$pid/status" ]] || break
-        ppid=
-        while read -r k v; do [[ $k == PPid: ]] && ppid=$v && break; done <"/proc/$pid/status"
-        [[ -n $ppid && $(readlink "/proc/$ppid/exe" 2>/dev/null) == "$exe" ]] || break
-        pid=$ppid
+        ppid=""
+        while read -r k v; do [[ $k == PPid: ]] && { ppid="$v"; break; }; done <"/proc/$pid/status"
+        [[ "$ppid" =~ ^[0-9]+$ ]] || break
+        pexe=$(readlink "/proc/$ppid/exe" 2>/dev/null) || break
+        [[ "$pexe" == "$exe" ]] || break
+        pid="$ppid"
     done
 }
 
+# Returns 0 if $out.audio changed, 1 if unchanged (caller skips merge).
 audio_scan() {
-    local sink_inputs="" client_ids="" pid=""
-    sink_inputs="$(pactl -f json list sink-inputs 2>/dev/null || echo '[]')"
-    client_ids="$(jq -r '.[] | select(.corked == false) | .client // empty' <<<"$sink_inputs" 2>/dev/null || true)"
-    if [[ -z "$client_ids" ]]; then
-        : >"$out.audio.tmp"
-        mv -f "$out.audio.tmp" "$out.audio"
-        return 0
+    local sink_inputs="" raw="" pid="" new_audio=""
+    local -A seen_pids=() expanded=()
+    local -a pids=() missing_clients=()
+
+    sink_inputs="$(pactl -f json list sink-inputs 2>/dev/null)" || sink_inputs="[]"
+    if [[ -n "$sink_inputs" && "$sink_inputs" != "[]" && ( "$sink_inputs" == *'"corked":false'* || "$sink_inputs" == *'"corked": false'* ) ]]; then
+        # Single jq pass: read PIDs directly from uncorked sink-inputs, falling back to clients only when missing.
+        raw="$(jq -r '
+            .[] | select(.corked == false) |
+            ((.properties["application.process.id"] // .properties["pipewire.sec.pid"]) // "") as $p |
+            if ($p | length) > 0 then "P\t\($p)"
+            elif .client != null then "C\t\(.client)"
+            else empty end
+        ' <<<"$sink_inputs" 2>/dev/null || true)"
+        if [[ -n "$raw" ]]; then
+            local kind val
+            while IFS=$'\t' read -r kind val; do
+                [[ -n "$val" ]] || continue
+                if [[ "$kind" == "P" ]]; then
+                    if [[ "$val" =~ ^[0-9]+$ && -z "${seen_pids[$val]+x}" ]]; then
+                        seen_pids["$val"]=1
+                        pids+=("$val")
+                    fi
+                elif [[ "$kind" == "C" ]]; then
+                    missing_clients+=("$val")
+                fi
+            done <<<"$raw"
+            if ((${#missing_clients[@]} > 0)); then
+                local client_ids_str
+                printf -v client_ids_str '%s\n' "${missing_clients[@]}"
+                while IFS= read -r pid; do
+                    if [[ "$pid" =~ ^[0-9]+$ && -z "${seen_pids[$pid]+x}" ]]; then
+                        seen_pids["$pid"]=1
+                        pids+=("$pid")
+                    fi
+                done < <(pactl -f json list clients 2>/dev/null | jq -r --arg ids "$client_ids_str" '
+                    (reduce ($ids | split("\n")[] | select(length > 0)) as $k ({}; .[$k] = true)) as $want
+                    | .[] | select($want[.index | tostring])
+                    | (.properties["application.process.id"] // .properties["pipewire.sec.pid"]) // empty
+                ' 2>/dev/null)
+            fi
+        fi
     fi
-    for pid in $(pactl -f json list clients 2>/dev/null | jq -r --arg ids "$client_ids" '
-        (reduce ($ids | split("\n")[] | select(length > 0)) as $k ({}; .[$k] = true)) as $want
-        | .[] | select($want[.index | tostring])
-        | (.properties["application.process.id"] // .properties["pipewire.sec.pid"]) // empty
-    ' 2>/dev/null); do
-        with_parents "$pid"
-    done >"$out.audio.tmp"
+
+    if ((${#pids[@]} > 0)); then
+        local p
+        for p in "${pids[@]}"; do
+            with_parents_into expanded "$p"
+        done
+        sorted_keys_into new_audio expanded
+    fi
+
+    if ((audio_initialized == 1)) && [[ "$new_audio" == "$last_audio" ]]; then
+        return 1
+    fi
+    audio_initialized=1
+    last_audio="$new_audio"
+    if [[ -n "$new_audio" ]]; then
+        printf '%s\n' "$new_audio" >"$out.audio.tmp"
+    else
+        : >"$out.audio.tmp"
+    fi
     mv -f "$out.audio.tmp" "$out.audio"
+    return 0
+}
+
+mpris_line_relevant() {
+    local l="$1"
+    # Skip PropertiesChanged churn that does not touch PlaybackStatus or Metadata
+    if [[ $l == *'"PropertiesChanged"'* && $l != *'"PlaybackStatus"'* && $l != *'"Metadata"'* ]]; then
+        return 1
+    fi
+    return 0
 }
 
 # Players without MPRIS (Nuvio, plain mpv) still cork their audio stream when paused
 audio_watch() {
-    local line
+    local line fd="" stream_pid="" sleep_pid=""
+    local audio_initialized=0 last_audio=""
+
+    cleanup_audio() {
+        trap - TERM INT HUP EXIT
+        [[ -n "$stream_pid" ]] && kill "$stream_pid" 2>/dev/null || true
+        [[ -n "$sleep_pid" ]]  && kill "$sleep_pid"  2>/dev/null || true
+        [[ -n "$fd" ]]         && exec {fd}<&-       2>/dev/null || true
+        exit 0
+    }
+    trap cleanup_audio TERM INT HUP EXIT
+
     while true; do
-        audio_scan
-        merge
-        while read -r line; do
+        if audio_scan; then
+            merge
+        fi
+        exec {fd}< <(exec pactl subscribe 2>/dev/null)
+        stream_pid=$!
+        while IFS= read -r -u "$fd" line; do
             [[ $line == *"Event 'new' on sink-input"* || $line == *"Event 'remove' on sink-input"* || $line == *"Event 'change' on sink-input"* ]] || continue
             # Coalesce bursts of events into one scan
-            while read -r -t 0.2 _; do :; done
-            audio_scan
-            merge
-        done < <(pactl subscribe 2>/dev/null)
-        sleep 2
+            while IFS= read -r -t 0.2 -u "$fd" _; do :; done
+            if audio_scan; then
+                merge
+            fi
+        done
+        exec {fd}<&- 2>/dev/null || true
+        fd=""
+        [[ -n "$stream_pid" ]] && { kill "$stream_pid" 2>/dev/null || true; wait "$stream_pid" 2>/dev/null || true; }
+        stream_pid=""
+        sleep 2 &
+        sleep_pid=$!
+        wait "$sleep_pid" 2>/dev/null || true
+        sleep_pid=""
     done
 }
 
 mpris_watch() {
+    local line fd="" stream_pid="" sleep_pid=""
+    local mpris_initialized=0 last_mpris=""
+    local media_initialized=0 last_media="" last_media_info=""
+    local EXTRACTED_MEDIA="" EXTRACTED_INFO=""
+
+    cleanup_mpris() {
+        trap - TERM INT HUP EXIT
+        [[ -n "$stream_pid" ]] && kill "$stream_pid" 2>/dev/null || true
+        [[ -n "$sleep_pid" ]]  && kill "$sleep_pid"  2>/dev/null || true
+        [[ -n "$fd" ]]         && exec {fd}<&-       2>/dev/null || true
+        exit 0
+    }
+    trap cleanup_mpris TERM INT HUP EXIT
+
     while true; do
-        mpris_scan
-        merge
-        while read -r _; do
-            while read -r -t 0.2 _; do :; done
-            mpris_scan
+        if mpris_scan; then
             merge
-        done < <(busctl --user monitor --json=short \
+        fi
+        exec {fd}< <(exec busctl --user monitor --json=short \
             --match "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2',arg0='org.mpris.MediaPlayer2.Player'" \
             --match "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'" \
             2>/dev/null)
-        sleep 2
+        stream_pid=$!
+        while IFS= read -r -u "$fd" line; do
+            mpris_line_relevant "$line" || continue
+            while IFS= read -r -t 0.2 -u "$fd" _; do :; done
+            if mpris_scan; then
+                merge
+            fi
+        done
+        exec {fd}<&- 2>/dev/null || true
+        fd=""
+        [[ -n "$stream_pid" ]] && { kill "$stream_pid" 2>/dev/null || true; wait "$stream_pid" 2>/dev/null || true; }
+        stream_pid=""
+        sleep 2 &
+        sleep_pid=$!
+        wait "$sleep_pid" 2>/dev/null || true
+        sleep_pid=""
     done
 }
 
 rm -f "$out.audio"
-# Watchers run in the background so the trap fires immediately (bash defers it during foreground jobs)
-trap 'trap - TERM INT HUP; kill 0 2>/dev/null' TERM INT HUP
-if command -v pactl >/dev/null && command -v jq >/dev/null; then
+
+worker_pids=()
+cleanup_main() {
+    trap - TERM INT HUP EXIT
+    local pid
+    for pid in "${worker_pids[@]}"; do
+        kill "$pid" 2>/dev/null || true
+    done
+    for pid in "${worker_pids[@]}"; do
+        wait "$pid" 2>/dev/null || true
+    done
+}
+# Track worker PIDs explicitly instead of `kill 0` so Hyprland/noctalia in the same PGID are never signalled.
+trap cleanup_main TERM INT HUP EXIT
+
+if ((HAS_PACTL && HAS_JQ)); then
     audio_watch &
+    worker_pids+=("$!")
 fi
 mpris_watch &
+worker_pids+=("$!")
 wait

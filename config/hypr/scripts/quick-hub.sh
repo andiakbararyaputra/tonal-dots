@@ -7,6 +7,9 @@ config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 cache_home="${XDG_CACHE_HOME:-$HOME/.cache}"
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
 look_preset_file="$state_home/noctalia/look-preset"
+presets_file="$state_home/noctalia/workspace-presets.json"
+desktop_cache_file="$cache_home/tonal-desktop-apps.tsv"
+desktop_cache_key_file="$cache_home/tonal-desktop-apps.key"
 caffeine_file="$runtime_dir/tonal-caffeine-active"
 eco_file="$runtime_dir/tonal-eco-active"
 gamemode_file="$runtime_dir/tonal-gamemode-active"
@@ -56,6 +59,18 @@ readonly ICO_PLUS=$'\uf067'
 readonly ICO_MINUS=$'\uf068'
 readonly ICO_MIRROR=$'\uf24d'
 readonly ICO_EXTEND=$'\uf07e'
+readonly ICO_LAYOUT=$'\uf009'
+readonly ICO_EDIT=$'\uf040'
+readonly ICO_SAVE=$'\uf0c7'
+
+declare -a cleanup_paths=()
+cleanup_all() {
+    local p
+    for p in ${cleanup_paths[@]+"${cleanup_paths[@]}"}; do
+        [[ -n "$p" ]] && rm -rf "$p"
+    done
+}
+trap cleanup_all EXIT
 
 sync_status() {
     [[ -x "$config_home/noctalia/hooks/sync-status.sh" ]] && "$config_home/noctalia/hooks/sync-status.sh" >/dev/null 2>&1 || true
@@ -144,31 +159,65 @@ battery_summary() {
 
 edp_refresh_label() {
     local hz=""
-    hz="$(hyprctl monitors -j 2>/dev/null | jq -r 'first(.[] | select(.name == "eDP-1") | (.refreshRate | round | tostring) + "Hz") // empty' 2>/dev/null || true)"
+    hz="$(hyprctl monitors -j 2>/dev/null | jq -r '(first(.[] | select(.name == "eDP-1")) // first(.[] | select(.name | startswith("eDP")))) | if . then (.refreshRate | round | tostring) + "Hz" else empty end' 2>/dev/null || true)"
     printf '%s\n' "${hz:-off}"
 }
 
 toggle_refresh_rate() {
     command -v jq >/dev/null || exit 0
-    local info is_low scale target label
-    info="$(hyprctl monitors -j 2>/dev/null | jq -r 'first(.[] | select(.name == "eDP-1") | "\(if .refreshRate < 54 then 1 else 0 end) \(.scale)") // empty' 2>/dev/null || true)"
+    local info mon_name target label pos_x pos_y scale
+    info="$(
+        hyprctl monitors -j 2>/dev/null | jq -r '
+            (first(.[] | select(.name == "eDP-1")) // first(.[] | select(.name | startswith("eDP")))) as $m |
+            if $m == null then
+                empty
+            else
+                ($m.width // 1920) as $w |
+                ($m.height // 1080) as $h |
+                ($m.x // 0) as $x |
+                ($m.y // 0) as $y |
+                ($m.scale // 1.5) as $scale |
+                ($m.refreshRate // 60.02) as $cur |
+                [
+                    ($m.availableModes // [])[] |
+                    capture("^(?<mw>[0-9]+)x(?<mh>[0-9]+)@(?<hz>[0-9]+(?:\\.[0-9]+)?)Hz$") |
+                    { w: (.mw | tonumber), h: (.mh | tonumber), hz: (.hz | tonumber), mode: "\(.mw)x\(.mh)@\(.hz)" }
+                ] as $all |
+                ([ $all[] | select(.w == $w and .h == $h) ] | if length > 0 then . else $all end) as $same |
+                ($same | unique_by(.hz) | sort_by(.hz)) as $sorted |
+                (if ($sorted | length) >= 2 then
+                    ($sorted | first) as $low |
+                    ($sorted | last) as $high |
+                    (($low.hz + $high.hz) / 2) as $mid |
+                    if $cur <= $mid then
+                        { mode: $high.mode, label: "\($high.hz | round)Hz" }
+                    else
+                        { mode: $low.mode, label: "\($low.hz | round)Hz (Battery Saver)" }
+                    end
+                else
+                    (if $w > 0 and $h > 0 then "\($w)x\($h)" else "1920x1080" end) as $res |
+                    if $cur < 54 then
+                        { mode: "\($res)@60.02", label: "60Hz" }
+                    else
+                        { mode: "\($res)@48.03", label: "48Hz (Battery Saver)" }
+                    end
+                end) as $pick |
+                "\($m.name)\t\($pick.mode)\t\($x)\t\($y)\t\($scale)\t\($pick.label)"
+            end
+        ' 2>/dev/null || true
+    )"
     [[ -n "$info" ]] || {
         noctalia msg notification-show "Display" "eDP-1 is not active" >/dev/null 2>&1 || true
         exit 0
     }
-    is_low="${info%% *}"
-    scale="${info#* }"
+    IFS=$'\t' read -r mon_name target pos_x pos_y scale label <<< "$info"
+    mon_name="${mon_name:-eDP-1}"
+    pos_x="${pos_x:-0}"
+    pos_y="${pos_y:-0}"
     scale="${scale:-1.5}"
-    if [[ "$is_low" == "1" ]]; then
-        target="1920x1080@60.02"
-        label="60Hz"
-    else
-        target="1920x1080@48.03"
-        label="48Hz (Battery Saver)"
-    fi
-    hyprctl keyword monitor "eDP-1,${target},auto,${scale}" >/dev/null 2>&1
+    hyprctl keyword monitor "${mon_name},${target},${pos_x}x${pos_y},${scale}" >/dev/null 2>&1
     sync_status
-    osd device-desktop "eDP-1 · ${label}"
+    osd device-desktop "${mon_name} · ${label}"
 }
 
 switch_monitor_layout() {
@@ -240,11 +289,102 @@ switch_wallpaper() {
     esac
 }
 
+read_rfkill_status() {
+    local dev t soft hard
+    local wlan_seen=0 wlan_on=0 bt_seen=0 bt_on=0
+    rfkill_wifi=""
+    rfkill_bt=""
+    for dev in /sys/class/rfkill/rfkill*; do
+        [[ -r "$dev/type" ]] || continue
+        IFS= read -r t < "$dev/type" || continue
+        soft=0; hard=0
+        [[ -r "$dev/soft" ]] && { IFS= read -r soft < "$dev/soft" || true; }
+        [[ -r "$dev/hard" ]] && { IFS= read -r hard < "$dev/hard" || true; }
+        case "$t" in
+            wlan)
+                wlan_seen=1
+                [[ "$soft" == "0" && "$hard" == "0" ]] && wlan_on=1
+                ;;
+            bluetooth)
+                bt_seen=1
+                [[ "$soft" == "0" && "$hard" == "0" ]] && bt_on=1
+                ;;
+        esac
+    done
+    if (( wlan_seen == 1 )); then
+        (( wlan_on == 1 )) && rfkill_wifi="on" || rfkill_wifi="off"
+    fi
+    if (( bt_seen == 1 )); then
+        (( bt_on == 1 )) && rfkill_bt="on" || rfkill_bt="off"
+    fi
+}
+
+parse_noctalia_toml_file() {
+    local file="$1" line="" section=""
+    [[ -r "$file" ]] || return 0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line#"${line%%[![:space:]]*}"}"
+        line="${line%"${line##*[![:space:]]}"}"
+        [[ -z "$line" || "${line:0:1}" == "#" ]] && continue
+        if [[ "$line" =~ ^\[([^]]+)\]$ ]]; then
+            section="${BASH_REMATCH[1]}"
+            continue
+        fi
+        case "$section" in
+            dock)
+                if [[ "$line" =~ ^enabled[[:space:]]*=[[:space:]]*(true|false) ]]; then
+                    fast_dock_raw="${BASH_REMATCH[1]}"
+                fi
+                ;;
+            theme)
+                if [[ "$line" =~ ^mode[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
+                    fast_theme_mode="${BASH_REMATCH[1]}"
+                elif [[ "$line" =~ ^source[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
+                    fast_theme_src="${BASH_REMATCH[1]}"
+                elif [[ "$line" =~ ^wallpaper_scheme[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
+                    fast_theme_wp="${BASH_REMATCH[1]}"
+                elif [[ "$line" =~ ^builtin[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
+                    fast_theme_builtin="${BASH_REMATCH[1]}"
+                elif [[ "$line" =~ ^community_palette[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
+                    fast_theme_community="${BASH_REMATCH[1]}"
+                elif [[ "$line" =~ ^custom_scheme[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
+                    fast_theme_custom="${BASH_REMATCH[1]}"
+                fi
+                ;;
+        esac
+    done < "$file"
+}
+
+read_noctalia_settings_fast() {
+    fast_dock_raw=""
+    fast_theme_mode=""
+    fast_theme_src=""
+    fast_theme_wp=""
+    fast_theme_builtin=""
+    fast_theme_community=""
+    fast_theme_custom=""
+    fast_scheme_raw=""
+
+    parse_noctalia_toml_file "$config_home/noctalia/config.toml"
+    parse_noctalia_toml_file "$state_home/noctalia/settings.toml"
+
+    case "$fast_theme_src" in
+        wallpaper) [[ -n "$fast_theme_wp" ]]        && fast_scheme_raw="wallpaper $fast_theme_wp" ;;
+        builtin)   [[ -n "$fast_theme_builtin" ]]   && fast_scheme_raw="builtin $fast_theme_builtin" ;;
+        community) [[ -n "$fast_theme_community" ]] && fast_scheme_raw="community $fast_theme_community" ;;
+        custom)    [[ -n "$fast_theme_custom" ]]    && fast_scheme_raw="custom $fast_theme_custom" ;;
+    esac
+}
+
 switch_bluetooth_device() {
     command -v bluetoothctl >/dev/null || exit 0
-    local bt_state
-    bt_state="$(noctalia msg bluetooth-status 2>/dev/null || echo unknown)"
-    bt_state="${bt_state//[[:space:]]/}"
+    local bt_state=""
+    read_rfkill_status
+    bt_state="$rfkill_bt"
+    if [[ -z "$bt_state" ]]; then
+        bt_state="$(noctalia msg bluetooth-status 2>/dev/null || echo unknown)"
+        bt_state="${bt_state//[[:space:]]/}"
+    fi
     if [[ "$bt_state" == "off" || "$bt_state" == "disabled" ]]; then
         local enable_choice
         enable_choice="$(printf '%s  Enable Bluetooth\n' "$ICO_BT" | noctalia dmenu -p "Bluetooth" || true)"
@@ -254,13 +394,20 @@ switch_bluetooth_device() {
         exit 0
     fi
 
-    local paired connected entries="" line mac name mark selected
-    paired="$(bluetoothctl devices 2>/dev/null || true)"
+    local bt_tmp paired="" connected="" entries="" line mac name mark selected
+    bt_tmp="$(mktemp -d "${runtime_dir}/quick-hub-bt.XXXXXX")"
+    cleanup_paths+=("$bt_tmp")
+    bluetoothctl devices > "$bt_tmp/paired" 2>/dev/null &
+    bluetoothctl devices Connected > "$bt_tmp/connected" 2>/dev/null &
+    wait
+    read_all "$bt_tmp/paired"; paired="$REPLY"
+    read_all "$bt_tmp/connected"; connected="$REPLY"
+    rm -rf "$bt_tmp"
+
     if [[ -z "$paired" ]]; then
         noctalia msg notification-show "Bluetooth" "No paired devices found" >/dev/null 2>&1 || true
         exit 0
     fi
-    connected="$(bluetoothctl devices Connected 2>/dev/null || true)"
 
     while IFS= read -r line; do
         [[ "$line" =~ ^Device[[:space:]]+([0-9A-Fa-f:]{17})[[:space:]]+(.*)$ ]] || continue
@@ -600,11 +747,13 @@ toggle_dock() {
 }
 
 dock_pinned_list() {
-    local raw="" s="" inner="" rest="" item="" ok=1
+    local raw="${1:-}" s="" inner="" rest="" item="" ok=1
     local -a items=()
     local re_sq="^'([^']*)'[[:space:]]*(,[[:space:]]*(.*)|)$"
     local re_dq='^"([^"]*)"[[:space:]]*(,[[:space:]]*(.*)|)$'
-    raw="$(noctalia msg config-get dock.pinned 2>/dev/null || echo "[]")"
+    if [[ -z "$raw" ]]; then
+        raw="$(noctalia msg config-get dock.pinned 2>/dev/null || echo "[]")"
+    fi
     s="${raw#"${raw%%[![:space:]]*}"}"
     s="${s%"${s##*[![:space:]]}"}"
     [[ -n "$s" ]] || return 0
@@ -684,15 +833,43 @@ dock_set_pinned() {
     return 0
 }
 
-dock_desktop_apps() {
-    local mode="$1"
-    shift
-    python3 - "$mode" "$@" <<'PY'
-import os, sys
+desktop_apps_cache_key() {
+    local data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+    local -a dirs=(
+        "$data_home/applications"
+        "$HOME/.local/share/flatpak/exports/share/applications"
+        "/usr/local/share/applications"
+        "/usr/share/applications"
+        "/var/lib/flatpak/exports/share/applications"
+    )
+    local -a existing=()
+    local d
+    for d in "${dirs[@]}"; do
+        [[ -d "$d" ]] && existing+=("$d")
+    done
+    REPLY=""
+    if (( ${#existing[@]} )); then
+        REPLY="$(stat -c '%n=%Y' "${existing[@]}" 2>/dev/null || true)"
+    fi
+}
 
-mode = sys.argv[1]
-pinned = sys.argv[2:]
-pinned_set = set(pinned)
+ensure_desktop_apps_cache() {
+    local cur_key="" cached_key=""
+    desktop_apps_cache_key
+    cur_key="$REPLY"
+    if [[ -r "$desktop_cache_key_file" && -s "$desktop_cache_file" ]]; then
+        read_all "$desktop_cache_key_file"
+        cached_key="${REPLY%$'\n'}"
+        if [[ -n "$cur_key" && "$cur_key" == "$cached_key" ]]; then
+            return 0
+        fi
+    fi
+
+    mkdir -p "$cache_home"
+    local tmp_tsv="${desktop_cache_file}.tmp.$$"
+    local tmp_key="${desktop_cache_key_file}.tmp.$$"
+    python3 - > "$tmp_tsv" <<'PY'
+import os
 
 data_home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
 home = os.path.expanduser("~")
@@ -704,10 +881,12 @@ dirs = [
     "/var/lib/flatpak/exports/share/applications",
 ]
 
-def read_desktop_name(path: str) -> str:
+def read_desktop_entry(path: str):
     in_main = False
     app_type = ""
     name = ""
+    exec_val = ""
+    wm_class = ""
     no_display = False
     hidden = False
     try:
@@ -730,30 +909,24 @@ def read_desktop_name(path: str) -> str:
                     app_type = v
                 elif k == "Name":
                     name = v
+                elif k == "Exec":
+                    exec_val = v
+                elif k == "StartupWMClass":
+                    wm_class = v
                 elif k == "NoDisplay":
                     no_display = (v.lower() == "true")
                 elif k == "Hidden":
                     hidden = (v.lower() == "true")
     except OSError:
-        return ""
-    if app_type != "Application" or no_display or hidden or not name:
-        return ""
-    return name
+        return None
+    if app_type != "Application" or hidden or (not name and not exec_val):
+        return None
+    visible = "0" if (no_display or not name) else "1"
+    clean = lambda x: x.replace("\t", " ").replace("\n", " ").replace("\r", " ")
+    return (visible, clean(name), clean(wm_class), clean(exec_val))
 
-if mode == "resolve":
-    for app_id in pinned:
-        resolved = ""
-        for d in dirs:
-            path = os.path.join(d, app_id + ".desktop")
-            if os.path.isfile(path):
-                resolved = read_desktop_name(path)
-                break
-        print(f"{resolved or app_id}\t{app_id}")
-    sys.exit(0)
-
-apps: dict[str, str] = {}
-seen_ids: set[str] = set()
-
+rows = []
+seen_ids = set()
 for d in dirs:
     try:
         it = os.scandir(d)
@@ -769,25 +942,61 @@ for d in dirs:
         if not os.path.isfile(path):
             continue
         seen_ids.add(app_id)
-        if app_id in pinned_set:
-            continue
-        name = read_desktop_name(path)
-        if name:
-            apps[app_id] = name
+        parsed = read_desktop_entry(path)
+        if parsed:
+            visible, name, wm_class, exec_val = parsed
+            rows.append((visible, name, app_id, wm_class, exec_val))
 
-if mode == "available":
-    avail = [(name, app_id) for app_id, name in apps.items()]
-    avail.sort(key=lambda pair: (pair[0].lower(), pair[1].lower()))
-    for name, app_id in avail:
-        print(f"{name}\t{app_id}")
+rows.sort(key=lambda r: ((r[1] or r[2]).lower(), r[2].lower()))
+for vis, name, app_id, wm_class, exec_val in rows:
+    print(f"{vis}\t{name}\t{app_id}\t{wm_class}\t{exec_val}")
 PY
+    mv -f "$tmp_tsv" "$desktop_cache_file"
+    printf '%s\n' "$cur_key" > "$tmp_key" && mv -f "$tmp_key" "$desktop_cache_key_file"
+}
+
+dock_desktop_apps() {
+    local mode="$1"
+    shift
+    ensure_desktop_apps_cache
+
+    local vis name app_id _wm _exec arg
+    if [[ "$mode" == "resolve" ]]; then
+        local -A name_map=()
+        while IFS=$'\t' read -r vis name app_id _wm _exec; do
+            [[ "$vis" == "1" && -n "$app_id" && -n "$name" ]] && name_map["$app_id"]="$name"
+        done < "$desktop_cache_file"
+        for arg in "$@"; do
+            printf '%s\t%s\n' "${name_map[$arg]:-$arg}" "$arg"
+        done
+        return 0
+    fi
+
+    if [[ "$mode" == "available" ]]; then
+        local -A pinned_map=()
+        for arg in "$@"; do
+            [[ -n "$arg" ]] && pinned_map["$arg"]=1
+        done
+        while IFS=$'\t' read -r vis name app_id _wm _exec; do
+            [[ "$vis" == "1" && -n "$app_id" && -n "$name" ]] || continue
+            [[ -n "${pinned_map[$app_id]:-}" ]] && continue
+            printf '%s\t%s\n' "$name" "$app_id"
+        done < "$desktop_cache_file"
+        return 0
+    fi
 }
 
 manage_dock() {
+    local dock_tmp
+    dock_tmp="$(mktemp -d "${runtime_dir}/quick-hub-dock.XXXXXX")"
+    cleanup_paths+=("$dock_tmp")
     while true; do
-        local dock_raw dock_enabled="false" dock_state="off"
-        dock_raw="$(noctalia msg config-get dock.enabled 2>/dev/null || echo false)"
-        dock_raw="${dock_raw//[[:space:]]/}"
+        local dock_raw="" pinned_raw="" dock_enabled="false" dock_state="off"
+        noctalia msg config-get dock.enabled > "$dock_tmp/enabled" 2>/dev/null &
+        noctalia msg config-get dock.pinned > "$dock_tmp/pinned" 2>/dev/null &
+        wait
+        read_trimmed "$dock_tmp/enabled"; dock_raw="${REPLY:-false}"
+        read_all "$dock_tmp/pinned"; pinned_raw="${REPLY:-[]}"
         if [[ "$dock_raw" == "true" ]]; then
             dock_enabled="true"
             dock_state="on"
@@ -797,7 +1006,7 @@ manage_dock() {
         local line app_id app_name
         while IFS= read -r line; do
             [[ -n "$line" ]] && pinned_ids+=("$line")
-        done < <(dock_pinned_list)
+        done < <(dock_pinned_list "$pinned_raw")
 
         if (( ${#pinned_ids[@]} )); then
             while IFS=$'\t' read -r app_name app_id; do
@@ -1134,6 +1343,210 @@ show_keybinds() {
     format_keybinds | noctalia dmenu -p "Keybinds" >/dev/null || true
 }
 
+lua_escape() {
+    local s="$1"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    s="${s//$'\n'/ }"
+    s="${s//$'\r'/}"
+    REPLY="$s"
+}
+
+count_workspace_presets() {
+    local count=0 line=""
+    REPLY=0
+    [[ -r "$presets_file" ]] || return 0
+    while IFS= read -r line; do
+        [[ "$line" == '      "saved_at": '* ]] && (( count += 1 ))
+    done < "$presets_file"
+    REPLY="$count"
+}
+
+list_workspace_presets_tsv() {
+    [[ -s "$presets_file" ]] || return 0
+    command -v jq >/dev/null || return 0
+    jq -r '
+        (.presets // {}) | to_entries |
+        sort_by(-(.value.saved_at // 0), (.key | ascii_downcase)) |
+        .[] |
+        (.value.windows // []) as $wins |
+        ($wins | length) as $n |
+        (.value.workspace_name // (.value.workspace_id | tostring) // "?") as $ws |
+        ([$wins[] | (.class // .initial_class // "") | select(. != "")] | unique | .[0:4] | join(", ")) as $apps |
+        "\(.key)\t\($n)\t\($ws)\t\($apps)"
+    ' "$presets_file" 2>/dev/null || true
+}
+
+prompt_preset_name() {
+    local prompt="$1"
+    local mode="${2:-save}"
+    shift 2
+    local -a existing=("$@")
+    local suggestions="" ws_cur="" item choice name=""
+
+    suggestions+="${ICO_KEYS}  Custom Name (type in terminal)..."$'\n'
+    if [[ "$mode" == "save" ]]; then
+        ws_cur="$(hyprctl activeworkspace -j 2>/dev/null | jq -r '.name // .id // empty' 2>/dev/null || true)"
+        [[ -n "$ws_cur" ]] && suggestions+="Workspace ${ws_cur}"$'\n'
+    fi
+
+    local -a defaults=("Coding" "Work" "Research" "Writing" "Media" "Chat" "Focus")
+    local -A seen_map=()
+    [[ -n "$ws_cur" ]] && seen_map["Workspace ${ws_cur}"]=1
+
+    if [[ "$mode" == "save" ]]; then
+        for item in ${existing[@]+"${existing[@]}"}; do
+            [[ -n "$item" ]] || continue
+            seen_map["$item"]=1
+            suggestions+="${item}  [overwrite]"$'\n'
+        done
+    else
+        for item in ${existing[@]+"${existing[@]}"}; do
+            [[ -n "$item" ]] && seen_map["$item"]=1
+        done
+    fi
+
+    for item in "${defaults[@]}"; do
+        [[ -n "${seen_map[$item]:-}" ]] && continue
+        suggestions+="${item}"$'\n'
+    done
+
+    choice="$(printf '%s' "$suggestions" | noctalia dmenu -p "$prompt" || true)"
+    [[ -n "$choice" ]] || { REPLY=""; return 1; }
+
+    if [[ "$choice" == *"Custom Name (type in terminal)..."* ]]; then
+        local out_file
+        out_file="$(mktemp "${runtime_dir}/quick-hub-preset-name.XXXXXX")"
+        cleanup_paths+=("$out_file")
+        if command -v kitty >/dev/null 2>&1; then
+            kitty --class tonal-preset-prompt --title "$prompt" \
+                -o remember_window_size=no -o initial_window_width=52c -o initial_window_height=5c \
+                sh -c 'printf "\n  %s: " "$1"; IFS= read -r val || val=""; printf "%s" "$val" > "$2"' _ "$prompt" "$out_file" >/dev/null 2>&1 || true
+            read_all "$out_file"
+            name="$REPLY"
+        fi
+        rm -f "$out_file"
+    else
+        name="${choice%  \[overwrite\]}"
+    fi
+
+    name="${name#"${name%%[![:space:]]*}"}"
+    name="${name%"${name##*[![:space:]]}"}"
+    REPLY="$name"
+    [[ -n "$name" ]]
+}
+
+manage_workspace_presets() {
+    # Warm .desktop cache in the background if missing/stale so presets.lua fallback is instant
+    ensure_desktop_apps_cache >/dev/null 2>&1 &
+
+    while true; do
+        local -a names=() counts=() workspaces=() apps_list=()
+        local pname pcount pws papps
+        while IFS=$'\t' read -r pname pcount pws papps; do
+            [[ -n "$pname" ]] || continue
+            names+=("$pname")
+            counts+=("$pcount")
+            workspaces+=("$pws")
+            apps_list+=("$papps")
+        done < <(list_workspace_presets_tsv)
+
+        local menu="" i win_label summary choice
+        menu+="${ICO_SAVE}  Save Current Workspace... — Capture Active Layout"$'\n'
+        for i in "${!names[@]}"; do
+            win_label="win"
+            summary="${counts[$i]} ${win_label} · WS ${workspaces[$i]}"
+            [[ -n "${apps_list[$i]}" ]] && summary+=" · ${apps_list[$i]}"
+            menu+="${ICO_LAYOUT}  ${names[$i]}  (${summary})"$'\t'"${names[$i]}"$'\n'
+        done
+        if (( ${#names[@]} > 0 )); then
+            menu+="${ICO_EDIT}  Rename Preset..."$'\n'
+            menu+="${ICO_TRASH}  Delete Preset..."$'\n'
+        fi
+
+        choice="$(printf '%s' "$menu" | noctalia dmenu -p "Workspace Presets (${#names[@]} saved)" || true)"
+        [[ -n "$choice" ]] || return 0
+
+        case "$choice" in
+            *"Save Current Workspace..."*)
+                if prompt_preset_name "Save Preset Name" save ${names[@]+"${names[@]}"}; then
+                    local new_name="$REPLY" esc_name
+                    lua_escape "$new_name"; esc_name="$REPLY"
+                    hyprctl eval "require(\"config.presets\").save(\"${esc_name}\")" >/dev/null 2>&1 || true
+                fi
+                ;;
+            *"Rename Preset..."*)
+                local pick_menu="" pick sel_old
+                for i in "${!names[@]}"; do
+                    pick_menu+="${ICO_EDIT}  ${names[$i]}"$'\t'"${names[$i]}"$'\n'
+                done
+                pick="$(printf '%s' "$pick_menu" | noctalia dmenu -p "Rename Which Preset?" || true)"
+                [[ "$pick" == *$'\t'* ]] || continue
+                sel_old="${pick##*$'\t'}"
+                if prompt_preset_name "New Name for ${sel_old}" rename ${names[@]+"${names[@]}"}; then
+                    local new_name="$REPLY" esc_old esc_new
+                    lua_escape "$sel_old"; esc_old="$REPLY"
+                    lua_escape "$new_name"; esc_new="$REPLY"
+                    hyprctl eval "require(\"config.presets\").rename(\"${esc_old}\", \"${esc_new}\")" >/dev/null 2>&1 || true
+                fi
+                ;;
+            *"Delete Preset..."*)
+                local pick_menu="" pick sel_del esc_del
+                for i in "${!names[@]}"; do
+                    pick_menu+="${ICO_TRASH}  ${names[$i]}"$'\t'"${names[$i]}"$'\n'
+                done
+                pick="$(printf '%s' "$pick_menu" | noctalia dmenu -p "Delete Which Preset?" || true)"
+                [[ "$pick" == *$'\t'* ]] || continue
+                sel_del="${pick##*$'\t'}"
+                lua_escape "$sel_del"; esc_del="$REPLY"
+                hyprctl eval "require(\"config.presets\").delete(\"${esc_del}\")" >/dev/null 2>&1 || true
+                ;;
+            *$'\t'*)
+                local sel_name="${choice##*$'\t'}" sel_ws="?" act_menu="" action esc_name
+                for i in "${!names[@]}"; do
+                    if [[ "${names[$i]}" == "$sel_name" ]]; then
+                        sel_ws="${workspaces[$i]}"
+                        break
+                    fi
+                done
+                act_menu+="${ICO_PLAY}  Restore on Current Workspace"$'\n'
+                act_menu+="${ICO_NEXT}  Restore on Saved Workspace (WS ${sel_ws})"$'\n'
+                act_menu+="${ICO_SAVE}  Overwrite with Current Workspace"$'\n'
+                act_menu+="${ICO_EDIT}  Rename Preset"$'\n'
+                act_menu+="${ICO_TRASH}  Delete Preset"$'\n'
+
+                action="$(printf '%s' "$act_menu" | noctalia dmenu -p "Preset: ${sel_name}" || true)"
+                [[ -n "$action" ]] || continue
+
+                lua_escape "$sel_name"; esc_name="$REPLY"
+                case "$action" in
+                    *"Restore on Current Workspace"*)
+                        hyprctl eval "require(\"config.presets\").restore(\"${esc_name}\", { mode = \"current\" })" >/dev/null 2>&1 || true
+                        return 0
+                        ;;
+                    *"Restore on Saved Workspace"*)
+                        hyprctl eval "require(\"config.presets\").restore(\"${esc_name}\", { mode = \"saved\" })" >/dev/null 2>&1 || true
+                        return 0
+                        ;;
+                    *"Overwrite with Current Workspace"*)
+                        hyprctl eval "require(\"config.presets\").save(\"${esc_name}\")" >/dev/null 2>&1 || true
+                        ;;
+                    *"Rename Preset"*)
+                        if prompt_preset_name "New Name for ${sel_name}" rename ${names[@]+"${names[@]}"}; then
+                            local new_name="$REPLY" esc_new
+                            lua_escape "$new_name"; esc_new="$REPLY"
+                            hyprctl eval "require(\"config.presets\").rename(\"${esc_name}\", \"${esc_new}\")" >/dev/null 2>&1 || true
+                        fi
+                        ;;
+                    *"Delete Preset"*)
+                        hyprctl eval "require(\"config.presets\").delete(\"${esc_name}\")" >/dev/null 2>&1 || true
+                        ;;
+                esac
+                ;;
+        esac
+    done
+}
+
 case "${1:-}" in
     --keybinds)
         show_keybinds
@@ -1163,10 +1576,14 @@ case "${1:-}" in
         manage_dock
         exit 0
         ;;
+    --presets)
+        manage_workspace_presets
+        exit 0
+        ;;
 esac
 
 tmp_dir="$(mktemp -d "${runtime_dir}/quick-hub.XXXXXX")"
-trap 'rm -rf "$tmp_dir"' EXIT
+cleanup_paths+=("$tmp_dir")
 
 cached_status_file="$runtime_dir/tonal-status-payload"
 power_profile=""
@@ -1197,7 +1614,21 @@ if [[ -r "$cached_status_file" ]]; then
     fi
 fi
 
-# Only fall back to live probes for fields missing from the cached payload.
+# Zero-fork local reads for persisted Noctalia config, radio states, battery, and preset count.
+read_noctalia_settings_fast
+read_rfkill_status
+battery_summary
+bat_info="$REPLY"
+count_workspace_presets
+preset_count="$REPLY"
+
+theme_mode="$fast_theme_mode"
+scheme_raw="$fast_scheme_raw"
+dock_raw="$fast_dock_raw"
+wifi_status="$rfkill_wifi"
+bt_status="$rfkill_bt"
+
+# Only probe fields missing from local caches/sysfs, plus runtime-only shell state, in parallel.
 if [[ -z "$power_profile" ]]; then
     { get_power_profile; printf '%s' "${REPLY:-unknown}" > "$tmp_dir/power"; } &
 fi
@@ -1207,15 +1638,24 @@ fi
 if [[ -z "$dnd_status" ]]; then
     noctalia msg notification-dnd-status > "$tmp_dir/dnd" 2>/dev/null &
 fi
+if [[ -z "$theme_mode" ]]; then
+    noctalia msg theme-mode-get > "$tmp_dir/theme" 2>/dev/null &
+fi
+if [[ -z "$wifi_status" ]]; then
+    noctalia msg wifi-status > "$tmp_dir/wifi" 2>/dev/null &
+fi
+if [[ -z "$bt_status" ]]; then
+    noctalia msg bluetooth-status > "$tmp_dir/bt" 2>/dev/null &
+fi
+if [[ -z "$scheme_raw" ]]; then
+    noctalia msg color-scheme-get > "$tmp_dir/scheme" 2>/dev/null &
+fi
+if [[ -z "$dock_raw" ]]; then
+    noctalia msg config-get dock.enabled > "$tmp_dir/dock" 2>/dev/null &
+fi
 
-# Uncached live fields probed in parallel without extra subshell wrappers.
-noctalia msg theme-mode-get > "$tmp_dir/theme" 2>/dev/null &
-noctalia msg wifi-status > "$tmp_dir/wifi" 2>/dev/null &
-noctalia msg bluetooth-status > "$tmp_dir/bt" 2>/dev/null &
 noctalia msg config-get nightlight.force > "$tmp_dir/nightlight" 2>/dev/null &
-noctalia msg color-scheme-get > "$tmp_dir/scheme" 2>/dev/null &
 noctalia msg status > "$tmp_dir/status" 2>/dev/null &
-noctalia msg config-get dock.enabled > "$tmp_dir/dock" 2>/dev/null &
 wait
 
 if [[ -z "$power_profile" ]]; then
@@ -1230,16 +1670,30 @@ if [[ -z "$dnd_status" ]]; then
     read_trimmed "$tmp_dir/dnd"
     dnd_status="${REPLY:-off}"
 fi
+if [[ -z "$theme_mode" ]]; then
+    read_trimmed "$tmp_dir/theme"
+    theme_mode="${REPLY:-dark}"
+fi
+if [[ -z "$wifi_status" ]]; then
+    read_trimmed "$tmp_dir/wifi"
+    wifi_status="${REPLY:-unknown}"
+fi
+if [[ -z "$bt_status" ]]; then
+    read_trimmed "$tmp_dir/bt"
+    bt_status="${REPLY:-unknown}"
+fi
+if [[ -z "$scheme_raw" ]]; then
+    read_all "$tmp_dir/scheme"
+    scheme_raw="${REPLY%$'\n'}"
+    scheme_raw="${scheme_raw:-wallpaper m3-tonal-spot}"
+fi
+if [[ -z "$dock_raw" ]]; then
+    read_trimmed "$tmp_dir/dock"
+    dock_raw="${REPLY:-false}"
+fi
 
-battery_summary
-bat_info="$REPLY"
-read_trimmed "$tmp_dir/theme";      theme_mode="${REPLY:-dark}"
-read_trimmed "$tmp_dir/wifi";       wifi_status="${REPLY:-unknown}"
-read_trimmed "$tmp_dir/bt";         bt_status="${REPLY:-unknown}"
 read_trimmed "$tmp_dir/nightlight"; nightlight_raw="${REPLY:-false}"
-read_all "$tmp_dir/scheme";         scheme_raw="${REPLY%$'\n'}"; scheme_raw="${scheme_raw:-wallpaper m3-tonal-spot}"
 read_all "$tmp_dir/status";         status_raw="${REPLY:-{\"barVisible\":true\}}"
-read_trimmed "$tmp_dir/dock";       dock_raw="${REPLY:-false}"
 
 dock_enabled="false"
 dock_status="off"
@@ -1293,6 +1747,7 @@ choice="$(
         "${ICO_ECO}  [Mode] Eco Mode [$eco_status] — Toggle (48Hz + Low GPU)" \
         "${focus_icon}  [Mode] Focus Mode [$focus_status] — Toggle Top Bar" \
         "${ICO_MIRROR}  [Mode] Dock [$dock_status] — Toggle / Pin & Reorder Apps" \
+        "${ICO_LAYOUT}  [Workspace] Workspace Presets [$preset_count saved] — Save / Restore / Manage" \
         "${ICO_GAME}  [Mode] Gaming Mode [$gamemode_status] — Toggle" \
         "${ICO_GLASS}  [Mode] Liquid Glass [$glass_status] — Toggle" \
         "${ICO_DND}  [Mode] Do Not Disturb [$dnd_status] — Toggle" \
@@ -1326,6 +1781,7 @@ case "$choice" in
     *"[Mode]"*"Eco Mode "*)             hyprctl eval 'require("config.ecomode").toggle()' >/dev/null ;;
     *"[Mode]"*"Focus Mode "*)           toggle_focus_bar "$bar_visible" ;;
     *"[Mode]"*"Dock ["*)                manage_dock ;;
+    *"[Workspace]"*"Workspace Presets"*) manage_workspace_presets ;;
     *"[Mode]"*"Gaming Mode "*)          hyprctl eval 'require("config.gamemode").toggle()' >/dev/null ;;
     *"[Mode]"*"Liquid Glass "*)         hyprctl eval 'require("config.glass").toggle()' >/dev/null ;;
     *"[Mode]"*"Do Not Disturb "*)       toggle_dnd ;;

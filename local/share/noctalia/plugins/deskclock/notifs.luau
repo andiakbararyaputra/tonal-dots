@@ -3,13 +3,15 @@
 -- Noctalia exposes no unread list to plugins, so ids come from Notify replies.
 
 local notifs = {}   -- notification id -> app key
-local appInfo = {}  -- app key -> { name, icon }
+local appInfo = {}  -- app key -> { name, desktopEntry, icon }
+local appInfoCount = 0
 local order = {}    -- app keys, oldest first
 local pending = {}  -- "<caller>#<serial>" -> { app, icon candidates, ts }
 local iconCache = {}
 local iconCacheCount = 0
 local PENDING_TTL_MS = 15000
 local ICON_CACHE_MAX = 128
+local APP_INFO_MAX = 64
 
 local current = nil -- message being parsed
 local RESOLVER = noctalia.pluginDir() .. "/resolve-icon.sh"
@@ -35,6 +37,25 @@ local function prunePending()
   end
 end
 
+local function pruneAppInfo()
+  if appInfoCount < APP_INFO_MAX then
+    return
+  end
+  local active = {}
+  for _, k in pairs(notifs) do
+    active[k] = true
+  end
+  for _, k in ipairs(order) do
+    active[k] = true
+  end
+  for k, _ in pairs(appInfo) do
+    if not active[k] then
+      appInfo[k] = nil
+      appInfoCount -= 1
+    end
+  end
+end
+
 -- appIconPath scans the filesystem synchronously and blows the callback budget, so resolve in a subprocess
 local function resolveIcon(key, candidates, idx, skipSyncPublish)
   idx = idx or 1
@@ -49,7 +70,9 @@ local function resolveIcon(key, candidates, idx, skipSyncPublish)
   local cached = iconCache[c]
   if cached ~= nil then
     if cached then
-      appInfo[key].icon = cached
+      if appInfo[key] then
+        appInfo[key].icon = cached
+      end
       if not skipSyncPublish then
         publish()
       end
@@ -105,14 +128,15 @@ function publish()
   for _, k in pairs(notifs) do
     counts[k] = (counts[k] or 0) + 1
   end
-  local seen, list, keys, sigParts = {}, {}, {}, {}
+  local seen, nextOrder, list, keys, sigParts = {}, {}, {}, {}, {}
   local n = 0
   for _, key in ipairs(order) do
     local c = counts[key]
-    if not seen[key] and c then
+    local info = c and appInfo[key] or nil
+    if info and not seen[key] then
       seen[key] = true
       n += 1
-      local info = appInfo[key]
+      nextOrder[n] = key
       keys[n] = key
       list[n] = {
         key = key,
@@ -128,6 +152,7 @@ function publish()
         .. "\001" .. tostring(c)
     end
   end
+  order = nextOrder
   local appsSig = table.concat(sigParts, "\002")
   if appsSig ~= lastAppsSig then
     lastAppsSig = appsSig
@@ -165,10 +190,12 @@ local function addNotification(id, msg)
   end
   local needIcon = nil
   if appInfo[key] == nil then
+    pruneAppInfo()
     appInfo[key] = {
       name = msg.app ~= "" and msg.app or key,
       desktopEntry = msg.desktopEntry ~= "" and msg.desktopEntry or nil,
     }
+    appInfoCount += 1
     needIcon = { msg.desktopEntry, msg.appIcon, msg.app, msg.imagePath }
   elseif msg.desktopEntry ~= "" and appInfo[key].desktopEntry == nil then
     appInfo[key].desktopEntry = msg.desktopEntry
@@ -187,32 +214,27 @@ local function addNotification(id, msg)
   publish()
 end
 
-local function header(line, kind)
-  local fields = {}
-  for k, v in string.gmatch(line, "(%w[%w_]*)=([^%s;]+)") do
-    fields[k] = v
-  end
-  fields.kind = kind
-  return fields
-end
-
 local function onLine(line)
   if string.sub(line, 1, 1) ~= " " then
     current = nil
     if string.sub(line, 1, 17) == "method call time=" then
       if string.find(line, "member=Notify", 1, true) then
-        local h = header(line, "method call")
+        local sender = string.match(line, "sender=([^%s;]+)") or ""
+        local serial = string.match(line, "serial=([^%s;]+)") or ""
         current = {
-          type = "notify", key = (h.sender or "") .. "#" .. (h.serial or ""),
+          type = "notify", key = sender .. "#" .. serial,
           strings = 0, app = "", appIcon = "", desktopEntry = "", imagePath = "", hintKey = nil,
         }
       end
     elseif string.sub(line, 1, 19) == "method return time=" then
-      local h = header(line, "method return")
-      local key = (h.destination or "") .. "#" .. (h.reply_serial or "")
-      if pending[key] then
-        current = { type = "reply", msg = pending[key] }
-        pending[key] = nil
+      if next(pending) ~= nil then
+        local dest = string.match(line, "destination=([^%s;]+)") or ""
+        local replySerial = string.match(line, "reply_serial=([^%s;]+)") or ""
+        local key = dest .. "#" .. replySerial
+        if pending[key] then
+          current = { type = "reply", msg = pending[key] }
+          pending[key] = nil
+        end
       end
     elseif string.sub(line, 1, 12) == "signal time=" and string.find(line, "member=NotificationClosed", 1, true) then
       current = { type = "closed", values = {} }

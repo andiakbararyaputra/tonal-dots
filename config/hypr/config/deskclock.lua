@@ -3,9 +3,8 @@
 -- Evaluates window overlap in-process and only invokes Noctalia IPC when covered state changes.
 
 local DEBOUNCE_MS = 60
-local FLOAT_FAST_MS = 1500
-local FLOAT_MED_MS = 4000
-local FLOAT_SLOW_MS = 10000
+local STATUS_DEBOUNCE_MS = 150
+local FLOAT_WATCH_DELAYS = { 1500, 3500, 6000 }
 local RUNTIME_DIR     = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
 local GAMEMODE_FILE   = RUNTIME_DIR .. "/tonal-gamemode-active"
 local ECO_FILE        = RUNTIME_DIR .. "/tonal-eco-active"
@@ -53,8 +52,10 @@ local last_payload = nil
 local last_badge_scratch = nil
 local last_badge_pip = nil
 local debounce_timer = nil
+local status_timer = nil
 local float_timer = nil
 local last_float_sig = nil
+local last_has_floating = false
 local stationary_ticks = 0
 local occluded_hidden = false
 local mode_hidden = false
@@ -173,25 +174,43 @@ local function is_glass_class(cls)
     return false
 end
 
-local function overlaps_rect(w, rx, ry, rw, rh)
-    local at, sz = w.at, w.size
-    if type(at) ~= "table" or type(sz) ~= "table" then return false end
-    local x, y = at.x, at.y
-    local ww, wh = sz.x, sz.y
-    if not x or not y or not ww or not wh then return false end
-    return x < rx + rw and x + ww > rx and y < ry + rh and y + wh > ry
+local function is_hl_obj(v)
+    local t = type(v)
+    return t == "userdata" or t == "table"
+end
+
+local function is_mode_active()
+    local gm = package.loaded["config.gamemode"]
+    if type(gm) == "table" and type(gm.is_active) == "function" then
+        if gm.is_active() then return true end
+        if type(gm.is_leaving) == "function" and gm.is_leaving() then return true end
+    elseif file_exists(GAMEMODE_FILE) then
+        return true
+    end
+    local eco = package.loaded["config.ecomode"]
+    if type(eco) == "table" and type(eco.is_active) == "function" then
+        if eco.is_active() then return true end
+    elseif file_exists(ECO_FILE) then
+        return true
+    end
+    return false
 end
 
 local evaluate
 
+local function stop_float_watcher()
+    if float_timer then
+        float_timer:set_enabled(false)
+        float_timer = nil
+    end
+    stationary_ticks = 0
+end
+
 local function update_float_watcher(has_floating, float_sig, from_timer)
+    last_has_floating = has_floating
     if not has_floating then
-        if float_timer then
-            float_timer:set_enabled(false)
-            float_timer = nil
-        end
+        stop_float_watcher()
         last_float_sig = nil
-        stationary_ticks = 0
         return
     end
 
@@ -199,10 +218,16 @@ local function update_float_watcher(has_floating, float_sig, from_timer)
     if not from_timer or float_sig ~= last_float_sig then
         last_float_sig = float_sig
         stationary_ticks = 0
-        delay = FLOAT_FAST_MS
+        delay = FLOAT_WATCH_DELAYS[1]
     else
         stationary_ticks = stationary_ticks + 1
-        delay = (stationary_ticks == 1) and FLOAT_MED_MS or FLOAT_SLOW_MS
+        delay = FLOAT_WATCH_DELAYS[stationary_ticks + 1]
+        if not delay then
+            -- Floating windows stayed stationary across all backoff checks;
+            -- stop polling completely until the next window/workspace event.
+            stop_float_watcher()
+            return
+        end
     end
 
     if float_timer then
@@ -220,6 +245,9 @@ local eval_ws_to_mons = {}
 local eval_ws_lists = {}
 local eval_entries = {}
 local eval_float_entries = {}
+local prev_entry_count = 0
+local prev_float_count = 0
+local prev_ws_list_count = 0
 
 evaluate = function(force, from_timer)
     local monitors = hl.get_monitors() or {}
@@ -317,6 +345,13 @@ evaluate = function(force, from_timer)
             end
         end
     end
+    for i = ws_list_count + 1, prev_ws_list_count do
+        local list = ws_lists[i]
+        if list then
+            for j = 1, #list do list[j] = nil end
+        end
+    end
+    prev_ws_list_count = ws_list_count
 
     local float_entries = eval_float_entries
     local float_count = 0
@@ -337,20 +372,27 @@ evaluate = function(force, from_timer)
                         local is_float = w.floating and not w.pinned
                         local glass_checked = false
                         local is_glass = false
-                        if is_float then
-                            has_floating = true
-                            local at, sz = w.at, w.size
-                            local ax = type(at) == "table" and at.x or 0
-                            local ay = type(at) == "table" and at.y or 0
-                            local sx = type(sz) == "table" and sz.x or 0
-                            local sy = type(sz) == "table" and sz.y or 0
-                            float_count = float_count + 1
-                            float_entries[float_count] = string.format("%s:%d,%d,%d,%d", tostring(w.address), ax, ay, sx, sy)
-                        end
+                        local geom_checked = false
+                        local ax, ay, sx, sy
+                        local track_float = false
                         for i = 1, #targets do
                             local st = targets[i]
-                            if st.has_rect and not st.hit and overlaps_rect(w, st.rx, st.ry, st.rw, st.rh) then
-                                st.hit = true
+                            if st.has_rect then
+                                if is_float then
+                                    track_float = true
+                                end
+                                if not st.hit then
+                                    if not geom_checked then
+                                        geom_checked = true
+                                        local at, sz = w.at, w.size
+                                        if type(at) == "table" and type(sz) == "table" then
+                                            ax, ay, sx, sy = at.x, at.y, sz.x, sz.y
+                                        end
+                                    end
+                                    if ax and ay and sx and sy and ax < st.rx + st.rw and ax + sx > st.rx and ay < st.ry + st.rh and ay + sy > st.ry then
+                                        st.hit = true
+                                    end
+                                end
                             end
                             if w.fullscreen == 2 then
                                 if not glass_checked then
@@ -372,6 +414,17 @@ evaluate = function(force, from_timer)
                                 end
                             end
                         end
+                        if track_float then
+                            has_floating = true
+                            if not geom_checked then
+                                local at, sz = w.at, w.size
+                                if type(at) == "table" and type(sz) == "table" then
+                                    ax, ay, sx, sy = at.x, at.y, sz.x, sz.y
+                                end
+                            end
+                            float_count = float_count + 1
+                            float_entries[float_count] = string.format("%s:%d,%d,%d,%d", tostring(w.address), ax or 0, ay or 0, sx or 0, sy or 0)
+                        end
                     end
                 end
             end
@@ -387,18 +440,22 @@ evaluate = function(force, from_timer)
         end
         entries[i] = st.name .. (st.hit and "=1" or "=0")
     end
-    for i = active_monitors + 1, #entries do
+    for i = active_monitors + 1, prev_entry_count do
         entries[i] = nil
     end
+    prev_entry_count = active_monitors
 
-    if file_exists(GAMEMODE_FILE) or file_exists(ECO_FILE) then
+    if is_mode_active() then
         occluded_hidden = false
         mode_hidden = true
-    elseif all_opaque_occluded and not occluded_hidden then
+    elseif all_opaque_occluded then
+        local need_hide = (not occluded_hidden) and (not mode_hidden or force == true)
         occluded_hidden = true
         mode_hidden = false
-        hl.exec_cmd("noctalia msg desktop-widgets-hide")
-    elseif not all_opaque_occluded and (occluded_hidden or mode_hidden or force == true) then
+        if need_hide then
+            hl.exec_cmd("noctalia msg desktop-widgets-hide")
+        end
+    elseif occluded_hidden or mode_hidden or force == true then
         occluded_hidden = false
         mode_hidden = false
         hl.exec_cmd("noctalia msg desktop-widgets-show")
@@ -409,10 +466,11 @@ evaluate = function(force, from_timer)
     end
     local payload = (active_monitors == 0) and "" or ((active_monitors == 1) and entries[1] or table.concat(entries, ","))
     local float_sig = ""
+    for i = float_count + 1, prev_float_count do
+        float_entries[i] = nil
+    end
+    prev_float_count = float_count
     if float_count > 0 then
-        for i = float_count + 1, #float_entries do
-            float_entries[i] = nil
-        end
         if float_count > 1 then
             table.sort(float_entries)
         end
@@ -439,6 +497,16 @@ end
 
 local function sync_status()
     hl.exec_cmd(SYNC_STATUS_CMD)
+end
+
+local function schedule_status_sync()
+    if status_timer then
+        status_timer:set_enabled(false)
+    end
+    status_timer = hl.timer(function()
+        status_timer = nil
+        sync_status()
+    end, { timeout = STATUS_DEBOUNCE_MS, type = "oneshot" })
 end
 
 local function is_ws_visible(ws_id)
@@ -518,7 +586,20 @@ function M.focus_app(key, name)
     end
 end
 
+function M.set_mode_hidden(hidden)
+    if hidden then
+        mode_hidden = true
+        occluded_hidden = false
+    else
+        mode_hidden = false
+    end
+end
+
 function M.sync(force)
+    if debounce_timer then
+        debounce_timer:set_enabled(false)
+        debounce_timer = nil
+    end
     if force == true then
         load_rects()
     end
@@ -528,10 +609,8 @@ end
 load_rects()
 
 local EVENTS = {
-    "workspace.active",
     "workspace.special_active",
     "workspace.move_to_monitor",
-    "window.active",
     "window.open",
     "window.close",
     "window.destroy",
@@ -551,11 +630,11 @@ for _, ev in ipairs(EVENTS) do
 end
 
 for _, ev in ipairs({ "monitor.added", "monitor.removed", "monitor.layout_changed" }) do
-    hl.on(ev, sync_status)
+    hl.on(ev, schedule_status_sync)
 end
 
 hl.on("window.urgent", function(win)
-    if type(win) ~= "table" then return end
+    if not is_hl_obj(win) then return end
     local ws = win.workspace
     local id = ws and ws.id
     if id ~= nil and not is_ws_visible(id) and not alerted_ws[id] then
@@ -565,30 +644,39 @@ hl.on("window.urgent", function(win)
 end)
 
 hl.on("workspace.active", function(ws)
-    if type(ws) == "table" and ws.id ~= nil and alerted_ws[ws.id] then
+    if is_hl_obj(ws) and ws.id ~= nil and alerted_ws[ws.id] then
         alerted_ws[ws.id] = nil
         hl.exec_cmd("noctalia msg workspace-alert-clear " .. tostring(ws.id))
     end
+    schedule_eval()
 end)
 
 hl.on("window.active", function(win)
-    if next(unread_keys) == nil or type(win) ~= "table" then return end
-    local nc = norm_app(win.class)
-    local ni = norm_app(win.initial_class)
-    if nc == "" and ni == "" then return end
-    local cleared = nil
-    for key, nkey in pairs(unread_keys) do
-        if win_matches_norm(nc, ni, nkey) then
-            cleared = cleared or {}
-            cleared[#cleared + 1] = key
+    local valid_win = is_hl_obj(win)
+    if next(unread_keys) ~= nil and valid_win then
+        local nc = norm_app(win.class)
+        local ni = norm_app(win.initial_class)
+        if nc ~= "" or ni ~= "" then
+            local cleared = nil
+            for key, nkey in pairs(unread_keys) do
+                if win_matches_norm(nc, ni, nkey) then
+                    cleared = cleared or {}
+                    cleared[#cleared + 1] = key
+                end
+            end
+            if cleared then
+                for i = 1, #cleared do
+                    local key = cleared[i]
+                    unread_keys[key] = nil
+                    hl.exec_cmd("noctalia msg plugin andiakbar/deskclock:notifs all " .. sh_quote("clear-app:" .. key))
+                end
+            end
         end
     end
-    if cleared then
-        for i = 1, #cleared do
-            local key = cleared[i]
-            unread_keys[key] = nil
-            hl.exec_cmd("noctalia msg plugin andiakbar/deskclock:notifs all " .. sh_quote("clear-app:" .. key))
-        end
+    -- Focusing between tiled windows cannot change overlap or occlusion;
+    -- only re-evaluate/re-arm float tracking when a floating window is involved.
+    if last_has_floating or (valid_win and win.floating and not win.pinned) then
+        schedule_eval()
     end
 end)
 

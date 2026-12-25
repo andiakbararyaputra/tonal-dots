@@ -75,7 +75,7 @@ Existing files are moved to $CONFIG_HOME/tonal-dots-backup-<timestamp>/.
 
 Options:
   -n, --dry-run     Show what would happen without changing anything
-  -d, --doctor      Verify symlinks, seeds, GTK imports, script permissions, and deps
+  -d, --doctor      Verify symlinks, seeds, GTK imports, script permissions, deps, and RAM budget
   -o, --only NAME   Install (or check) only the given components (repeatable)
   -l, --list        List available components
   -h, --help        Show this help
@@ -163,6 +163,22 @@ run_doctor() {
             doc_fail "$name: missing symlink $target -> $src"
         fi
     done
+    if selected "hypr"; then
+        local presets_file="$CONFIG_HOME/hypr/config/presets.lua"
+        if [[ -f $presets_file ]]; then
+            if command -v luac >/dev/null 2>&1; then
+                if luac -p "$presets_file" >/dev/null 2>&1; then
+                    doc_ok "hypr: $presets_file (Lua syntax OK)"
+                else
+                    doc_fail "hypr: $presets_file has Lua syntax errors"
+                fi
+            else
+                doc_ok "hypr: $presets_file"
+            fi
+        else
+            doc_fail "hypr: missing $presets_file"
+        fi
+    fi
 
     echo
     echo "Dynamic seeds (SEEDS):"
@@ -265,6 +281,77 @@ run_doctor() {
             doc_warn "$dep not found in PATH"
         fi
     done
+
+    echo
+    echo "Idle RAM budget (< 1.2 GiB / 1228 MiB):"
+    local ram_budget_mib=1228
+    local ram_user="${USER:-$(id -un)}"
+    if command -v ps >/dev/null 2>&1 && command -v awk >/dev/null 2>&1; then
+        local ram_report=""
+        ram_report="$(ps -u "$ram_user" -o pid=,rss=,comm=,args= 2>/dev/null | awk -v self="$$" '
+        {
+            pid = $1; rss = $2; comm = $3;
+            args = "";
+            for (i = 4; i <= NF; i++) args = args (i > 4 ? " " : "") $i;
+            if (pid == self || comm == "ps" || comm == "awk" || index(args, "install.sh") > 0) next;
+            if (comm == "Hyprland" || comm == "start-hyprland") {
+                hypr += rss; core += rss;
+            } else if (comm == "noctalia") {
+                noct += rss; core += rss;
+            } else if (comm == "Xwayland") {
+                xway += rss; core += rss;
+            } else if (comm ~ /^(xdg-desktop-por|xdg-document-po|xdg-permission-)/) {
+                portals += rss; core += rss;
+            } else if (comm ~ /^(pipewire|pipewire-pulse|wireplumber|dbus-broker|dbus-broker-laun|dbus-daemon|dbus-monitor|dconf-service|gnome-keyring-d|at-spi-bus-laun|at-spi2-registr|systemd|\(sd-pam\)|polkit|hypridle|hyprlock|hyprpaper|waitpid|limine-snapper)/ ||
+                       args ~ /(mpris-playing\.sh|pactl subscribe|busctl --user monitor|\/usr\/lib\/uwsm\/|limine-snapper-notify|wayland-session-envelope)/) {
+                other += rss; core += rss;
+            }
+        }
+        END {
+            printf "%d %d %d %d %d %d\n", core+0, hypr+0, noct+0, portals+0, xway+0, other+0;
+        }')" || ram_report=""
+
+        local core_kb=0 hypr_kb=0 noct_kb=0 portals_kb=0 xway_kb=0 other_kb=0
+        if [[ -n $ram_report ]]; then
+            read -r core_kb hypr_kb noct_kb portals_kb xway_kb other_kb <<<"$ram_report"
+        fi
+        if ((core_kb == 0)); then
+            doc_warn "desktop session not active (cannot measure live session RSS)"
+        else
+            local core_mib=$(( (core_kb + 512) / 1024 ))
+            local hypr_mib=$(( (hypr_kb + 512) / 1024 ))
+            local noct_mib=$(( (noct_kb + 512) / 1024 ))
+            local portals_mib=$(( (portals_kb + 512) / 1024 ))
+            local xway_mib=$(( (xway_kb + 512) / 1024 ))
+            local other_mib=$(( (other_kb + 512) / 1024 ))
+            local core_gib
+            core_gib="$(awk -v m="$core_mib" 'BEGIN { printf "%.2f", m / 1024 }')"
+            local breakdown="Hyprland ${hypr_mib}M, noctalia ${noct_mib}M, portals ${portals_mib}M, Xwayland ${xway_mib}M, audio/session ${other_mib}M"
+            if ((core_mib < ram_budget_mib)); then
+                doc_ok "desktop session RSS: ${core_mib} MiB (${core_gib} GiB) < ${ram_budget_mib} MiB budget [${breakdown}]"
+            else
+                doc_warn "desktop session RSS: ${core_mib} MiB (${core_gib} GiB) exceeds ${ram_budget_mib} MiB budget [${breakdown}]"
+            fi
+        fi
+    else
+        doc_warn "ps/awk unavailable (cannot measure desktop session RSS)"
+    fi
+
+    if [[ -r /proc/meminfo ]]; then
+        local mem_total_kb=0 mem_avail_kb=0 mk mv mu
+        while read -r mk mv mu; do
+            case "$mk" in
+                MemTotal:)     mem_total_kb="$mv" ;;
+                MemAvailable:) mem_avail_kb="$mv" ;;
+            esac
+            ((mem_total_kb > 0 && mem_avail_kb > 0)) && break
+        done < /proc/meminfo
+        if ((mem_total_kb > 0)); then
+            local sys_total_mib=$(( (mem_total_kb + 512) / 1024 ))
+            local sys_used_mib=$(( (mem_total_kb - mem_avail_kb + 512) / 1024 ))
+            printf '  [INFO] system RAM used (incl. foreground apps): %d MiB / %d MiB\n' "$sys_used_mib" "$sys_total_mib"
+        fi
+    fi
 
     echo
     echo "Doctor summary: $ok OK, $warn WARN, $fail FAIL"

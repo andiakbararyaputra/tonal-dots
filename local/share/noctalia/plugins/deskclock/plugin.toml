@@ -25,6 +25,10 @@ entry = "bar-secondary.luau"
 id = "status"
 entry = "bar-status.luau"
 
+[[widget]]
+id = "media_rail"
+entry = "bar-media-rail.luau"
+
 [[service]]
 id = "notifs"
 entry = "notifs.luau"
