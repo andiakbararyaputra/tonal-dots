@@ -3,7 +3,7 @@
 # Selects a power profile from AC status, battery threshold, and gaming mode, skipping redundant changes.
 set -euo pipefail
 
-LOW_BATTERY_THRESHOLD=20
+LOW_BATTERY_THRESHOLD=35
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
 gamemode_file="$runtime_dir/tonal-gamemode-active"
 

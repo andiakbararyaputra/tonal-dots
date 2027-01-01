@@ -1,10 +1,10 @@
 "$schema" = 'https://starship.rs/config-schema.json'
 
-# Minimal Tonal Glass — clean 2-line adaptive ANSI prompt (synced with Noctalia)
+# Refined Editorial CLI — clean 2-line adaptive ANSI prompt (synced with Noctalia)
 add_newline = true
 scan_timeout = 25
 command_timeout = 300
-continuation_prompt = "[∙](bright-black) "
+continuation_prompt = "[·](bright-black) "
 
 format = """
 $username\
@@ -53,12 +53,14 @@ format = "[$user]($style) "
 
 [hostname]
 ssh_only = true
-format = "[@$hostname](cyan) "
+ssh_symbol = ""
+format = "[@$hostname](cyan) [·](bright-black) "
 
 [directory]
 home_symbol = "~"
 truncation_length = 3
 truncation_symbol = "…/"
+truncate_to_repo = true
 read_only = " 󰌾"
 read_only_style = "red"
 style = "cyan"
@@ -93,17 +95,19 @@ deleted = "✘"
 format = "([$state( $progress_current/$progress_total)](bold yellow) )"
 
 [jobs]
+threshold = 1
 symbol = "✦"
 style = "blue"
-format = "[$symbol$number]($style) "
+format = " [$symbol$number]($style)"
 
 [cmd_duration]
 min_time = 2000
-format = "[󰔟 $duration](dimmed yellow)"
+show_milliseconds = false
+format = " [󰔟 $duration](dimmed yellow)"
 
 [status]
 disabled = false
-format = " [×$status](red)"
+format = " [×$status](bold red)"
 
 [sudo]
 # Disabled: avoids spawning `sudo` (~50ms) on every prompt

@@ -12,6 +12,7 @@ HAS_NOCTALIA=0; command -v noctalia >/dev/null 2>&1 && HAS_NOCTALIA=1
 HAS_JQ=0;       command -v jq       >/dev/null 2>&1 && HAS_JQ=1
 HAS_CURL=0;     command -v curl     >/dev/null 2>&1 && HAS_CURL=1
 HAS_PACTL=0;    command -v pactl    >/dev/null 2>&1 && HAS_PACTL=1
+HAS_BUSCTL=0;   command -v busctl   >/dev/null 2>&1 && HAS_BUSCTL=1
 
 read_all() {
     REPLY=""
@@ -46,31 +47,28 @@ sorted_keys_into() {
 
 # Only rewrite and notify when the combined list actually changes
 merge() {
-    {
-        flock 8
-        local -A combined=()
-        local f line new="" cur=""
-        for f in "$out.mpris" "$out.audio"; do
-            [[ -s "$f" ]] || continue
-            while IFS= read -r line || [[ -n "$line" ]]; do
-                [[ "$line" =~ ^[0-9]+$ ]] && combined["$line"]=1
-            done < "$f"
-        done
-        sorted_keys_into new combined
-        if [[ -f "$out" ]]; then
-            read_all "$out"
-            cur="${REPLY%$'\n'}"
-            [[ "$new" == "$cur" ]] && return 0
-        fi
-        if [[ -n "$new" ]]; then
-            printf '%s\n' "$new" >"$out.tmp"
-        else
-            : >"$out.tmp"
-        fi
-        mv -f "$out.tmp" "$out"
-        hyprctl eval 'local m = package.loaded["config.autopip"]; if m and m.playing_changed then m.playing_changed() end' \
-            >/dev/null 2>&1 || true
-    } 8>"$out.merge.lock"
+    local -A combined=()
+    local f line new="" cur=""
+    for f in "$out.mpris" "$out.audio"; do
+        [[ -s "$f" ]] || continue
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            [[ "$line" =~ ^[0-9]+$ ]] && combined["$line"]=1
+        done < "$f"
+    done
+    sorted_keys_into new combined
+    if [[ -f "$out" ]]; then
+        read_all "$out"
+        cur="${REPLY%$'\n'}"
+        [[ "$new" == "$cur" ]] && return 0
+    fi
+    if [[ -n "$new" ]]; then
+        printf '%s\n' "$new" >"$out.tmp"
+    else
+        : >"$out.tmp"
+    fi
+    mv -f "$out.tmp" "$out"
+    hyprctl eval 'local m = package.loaded["config.autopip"]; if m and m.playing_changed then m.playing_changed() end' \
+        >/dev/null 2>&1 || true
 }
 
 push_media() {
@@ -336,107 +334,180 @@ mpris_line_relevant() {
     return 0
 }
 
-# Players without MPRIS (Nuvio, plain mpv) still cork their audio stream when paused
-audio_watch() {
-    local line fd="" stream_pid="" sleep_pid=""
-    local audio_initialized=0 last_audio=""
-
-    cleanup_audio() {
-        trap - TERM INT HUP EXIT
-        [[ -n "$stream_pid" ]] && kill "$stream_pid" 2>/dev/null || true
-        [[ -n "$sleep_pid" ]]  && kill "$sleep_pid"  2>/dev/null || true
-        [[ -n "$fd" ]]         && exec {fd}<&-       2>/dev/null || true
-        exit 0
-    }
-    trap cleanup_audio TERM INT HUP EXIT
-
-    while true; do
-        if audio_scan; then
-            merge
-        fi
-        exec {fd}< <(exec pactl subscribe 2>/dev/null)
-        stream_pid=$!
-        while IFS= read -r -u "$fd" line; do
-            [[ $line == *"Event 'new' on sink-input"* || $line == *"Event 'remove' on sink-input"* || $line == *"Event 'change' on sink-input"* ]] || continue
-            # Coalesce bursts of events into one scan
-            while IFS= read -r -t 0.2 -u "$fd" _; do :; done
-            if audio_scan; then
-                merge
-            fi
-        done
-        exec {fd}<&- 2>/dev/null || true
-        fd=""
-        [[ -n "$stream_pid" ]] && { kill "$stream_pid" 2>/dev/null || true; wait "$stream_pid" 2>/dev/null || true; }
-        stream_pid=""
-        sleep 2 &
-        sleep_pid=$!
-        wait "$sleep_pid" 2>/dev/null || true
-        sleep_pid=""
-    done
-}
-
-mpris_watch() {
-    local line fd="" stream_pid="" sleep_pid=""
-    local mpris_initialized=0 last_mpris=""
-    local media_initialized=0 last_media="" last_media_info=""
-    local EXTRACTED_MEDIA="" EXTRACTED_INFO=""
-
-    cleanup_mpris() {
-        trap - TERM INT HUP EXIT
-        [[ -n "$stream_pid" ]] && kill "$stream_pid" 2>/dev/null || true
-        [[ -n "$sleep_pid" ]]  && kill "$sleep_pid"  2>/dev/null || true
-        [[ -n "$fd" ]]         && exec {fd}<&-       2>/dev/null || true
-        exit 0
-    }
-    trap cleanup_mpris TERM INT HUP EXIT
-
-    while true; do
-        if mpris_scan; then
-            merge
-        fi
-        exec {fd}< <(exec busctl --user monitor --json=short \
-            --match "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2',arg0='org.mpris.MediaPlayer2.Player'" \
-            --match "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'" \
-            2>/dev/null)
-        stream_pid=$!
-        while IFS= read -r -u "$fd" line; do
-            mpris_line_relevant "$line" || continue
-            while IFS= read -r -t 0.2 -u "$fd" _; do :; done
-            if mpris_scan; then
-                merge
-            fi
-        done
-        exec {fd}<&- 2>/dev/null || true
-        fd=""
-        [[ -n "$stream_pid" ]] && { kill "$stream_pid" 2>/dev/null || true; wait "$stream_pid" 2>/dev/null || true; }
-        stream_pid=""
-        sleep 2 &
-        sleep_pid=$!
-        wait "$sleep_pid" 2>/dev/null || true
-        sleep_pid=""
-    done
-}
-
 rm -f "$out.audio"
 
-worker_pids=()
+audio_initialized=0
+last_audio=""
+mpris_initialized=0
+last_mpris=""
+media_initialized=0
+last_media=""
+last_media_info=""
+EXTRACTED_MEDIA=""
+EXTRACTED_INFO=""
+
+fifo="$out.fifo"
+audio_pid=""
+mpris_pid=""
+audio_last_start=0
+audio_fail_count=0
+audio_next_retry=0
+mpris_last_start=0
+mpris_fail_count=0
+mpris_next_retry=0
+
 cleanup_main() {
     trap - TERM INT HUP EXIT
-    local pid
-    for pid in "${worker_pids[@]}"; do
-        kill "$pid" 2>/dev/null || true
-    done
-    for pid in "${worker_pids[@]}"; do
-        wait "$pid" 2>/dev/null || true
-    done
+    [[ -n "$audio_pid" ]] && kill "$audio_pid" 2>/dev/null || true
+    [[ -n "$mpris_pid" ]] && kill "$mpris_pid" 2>/dev/null || true
+    exec 7>&- 2>/dev/null || true
+    rm -f "$fifo"
+    [[ -n "$audio_pid" ]] && wait "$audio_pid" 2>/dev/null || true
+    [[ -n "$mpris_pid" ]] && wait "$mpris_pid" 2>/dev/null || true
+    exit 0
 }
-# Track worker PIDs explicitly instead of `kill 0` so Hyprland/noctalia in the same PGID are never signalled.
+# Track child PIDs explicitly instead of `kill 0` so Hyprland/noctalia in the same PGID are never signalled.
 trap cleanup_main TERM INT HUP EXIT
 
+rm -f "$fifo" && mkfifo -m 600 "$fifo"
+exec 7<>"$fifo"
+
+# Players without MPRIS (Nuvio, plain mpv) still cork their audio stream when paused
+start_audio_child() {
+    ((HAS_PACTL && HAS_JQ)) || return 0
+    pactl subscribe </dev/null >&7 7>&- 9>&- 2>/dev/null &
+    audio_pid=$!
+    audio_last_start=$SECONDS
+}
+
+start_mpris_child() {
+    ((HAS_BUSCTL)) || return 0
+    busctl --user monitor --json=short \
+        --match "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2',arg0='org.mpris.MediaPlayer2.Player'" \
+        --match "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'" \
+        </dev/null >&7 7>&- 9>&- 2>/dev/null &
+    mpris_pid=$!
+    mpris_last_start=$SECONDS
+}
+
+is_child_alive() {
+    local pid="${1:-}" stat_line=""
+    [[ -n "$pid" ]] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    if [[ -r "/proc/$pid/stat" ]]; then
+        IFS= read -r stat_line < "/proc/$pid/stat" 2>/dev/null || return 1
+        stat_line="${stat_line##*) }"
+        [[ "${stat_line:0:1}" != "Z" ]] || return 1
+    fi
+    return 0
+}
+
+backoff_for() {
+    case "$1" in
+        1) REPLY=15 ;;
+        2) REPLY=30 ;;
+        3) REPLY=60 ;;
+        4) REPLY=120 ;;
+        *) REPLY=300 ;;
+    esac
+}
+
+ensure_children() {
+    if ((HAS_PACTL && HAS_JQ)); then
+        if ! is_child_alive "$audio_pid"; then
+            if [[ -n "$audio_pid" ]]; then
+                wait "$audio_pid" 2>/dev/null || true
+                audio_pid=""
+                if ((SECONDS - audio_last_start < 30)); then
+                    audio_fail_count=$((audio_fail_count + 1))
+                    backoff_for "$audio_fail_count"
+                    audio_next_retry=$((SECONDS + REPLY))
+                else
+                    audio_fail_count=0
+                    audio_next_retry=0
+                fi
+            fi
+            if ((SECONDS >= audio_next_retry)); then
+                start_audio_child
+                need_audio=1
+            fi
+        fi
+    fi
+    if ((HAS_BUSCTL)); then
+        if ! is_child_alive "$mpris_pid"; then
+            if [[ -n "$mpris_pid" ]]; then
+                wait "$mpris_pid" 2>/dev/null || true
+                mpris_pid=""
+                if ((SECONDS - mpris_last_start < 30)); then
+                    mpris_fail_count=$((mpris_fail_count + 1))
+                    backoff_for "$mpris_fail_count"
+                    mpris_next_retry=$((SECONDS + REPLY))
+                else
+                    mpris_fail_count=0
+                    mpris_next_retry=0
+                fi
+            fi
+            if ((SECONDS >= mpris_next_retry)); then
+                start_mpris_child
+                need_mpris=1
+            fi
+        fi
+    fi
+    last_health_check=$SECONDS
+}
+
+classify_line() {
+    local l="$1"
+    if [[ $l == *"Event 'new' on sink-input"* || $l == *"Event 'remove' on sink-input"* || $l == *"Event 'change' on sink-input"* ]]; then
+        need_audio=1
+    fi
+    if [[ $l == \{* ]] && mpris_line_relevant "$l"; then
+        need_mpris=1
+    fi
+}
+
 if ((HAS_PACTL && HAS_JQ)); then
-    audio_watch &
-    worker_pids+=("$!")
+    audio_scan || true
 fi
-mpris_watch &
-worker_pids+=("$!")
-wait
+mpris_scan || true
+merge
+
+start_audio_child
+start_mpris_child
+last_health_check=$SECONDS
+
+while true; do
+    need_audio=0
+    need_mpris=0
+    changed=0
+    if IFS= read -r -t 15 -u 7 line; then
+        classify_line "$line"
+        if ((need_audio || need_mpris)); then
+            # Coalesce bursts of events into one scan
+            burst=0
+            while ((burst < 64)) && IFS= read -r -t 0.2 -u 7 extra; do
+                classify_line "$extra"
+                burst=$((burst + 1))
+            done
+        fi
+        if ((SECONDS - last_health_check >= 15)); then
+            ensure_children
+        fi
+    else
+        ensure_children
+    fi
+
+    if ((need_audio && HAS_PACTL && HAS_JQ)); then
+        if audio_scan; then
+            changed=1
+        fi
+    fi
+    if ((need_mpris && HAS_BUSCTL)); then
+        if mpris_scan; then
+            changed=1
+        fi
+    fi
+    if ((changed)); then
+        merge
+    fi
+done

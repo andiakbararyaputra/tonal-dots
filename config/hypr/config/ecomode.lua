@@ -1,6 +1,6 @@
 -- Event-driven Eco Mode: conservative battery efficiency (48Hz + Kawase + no shadow/glow +
--- tighter animations + hidden desktop widgets). Activates on power-saver (<=20% or manual)
--- or via manual toggle (SUPER+ALT+E / Quick Hub), preserving full 60Hz + Liquid Glass above 20%.
+-- tighter animations + hidden desktop widgets). Activates on power-saver (<=35% or manual)
+-- or via manual toggle (SUPER+ALT+E / Quick Hub), preserving full 60Hz + Liquid Glass above 35%.
 
 local RUNTIME_DIR   = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
 local ACTIVE_FILE   = RUNTIME_DIR .. "/tonal-eco-active"

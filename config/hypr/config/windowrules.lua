@@ -81,16 +81,28 @@ hl.window_rule({ match = { class = "^(firefox|zen|google-chrome|chromium)$" }, o
 hl.window_rule({ match = { class = terminals }, opacity = "1.0 override" }) -- Override opacity in favor of terminal settings for opacity. If your terminal doesn't support transparency, you can remove this rule.
 hl.window_rule({ match = { class = "^(mpv|org\\.kde\\.haruna|.*plex.*|org\\.kde\\.gwenview|.*vlc.*|com-nuvio-app-MainKt|[Hh]ayase)$" }, opacity = "1.0 override", no_blur = true, no_glow = true })
 hl.window_rule({ match = { class = "^(com-nuvio-app-MainKt|[Hh]ayase)$" }, content = "video" })
--- Heavy IDEs, Electron apps, office suites, and chat clients stay opaque without blur/glow overhead
+-- Fast-repainting opaque apps (browsers above, IDEs, Electron apps, office suites, and chat clients) skip blur and
+-- outer glow shader passes on Intel UHD 620 while keeping crisp 45-degree specular borders and 18px elevation shadows
 hl.window_rule({
     match   = { class = "^(antigravity|[Cc]ode|code-oss|cursor|zed|vesktop|discord|equibop|spotify|metrolist.*|wps|et|wpp|pdf|libreoffice.*|obsidian)$" },
     opacity = "1.0 override",
     no_blur = true,
     no_glow = true,
 })
+-- Zoom Workplace: disable Liquid Glass (blur, glow, shadow, opacity) to avoid GPU crashes on Zoom windows/overlays
+local zoomApps = "^([Zz]oom.*|us\\.zoom\\.Zoom)$"
+for _, m in ipairs({ { class = zoomApps }, { initial_class = zoomApps } }) do
+    hl.window_rule({
+        match     = m,
+        opacity   = "1.0 override",
+        no_blur   = true,
+        no_glow   = true,
+        no_shadow = true,
+    })
+end
 -- Native-translucent apps (Kvantum/Qt, themed GTK3/GTK4, Noctalia Settings) keep crisp text while active
 local nativeGlassApps = "^(org\\.kde\\.dolphin|org\\.kde\\.ark|kvantummanager|qt[56]ct|org\\.gnome\\.TextEditor|org\\.gnome\\.Calculator|org\\.gnome\\.Nautilus|nwg-look|org\\.pulseaudio\\.pavucontrol|blueman-manager|nm-connection-editor|[Xx]dg-desktop-portal-gtk|(dev\\.)?noctalia\\.Noctalia(\\.Settings)?)$"
-hl.window_rule({ match = { class = nativeGlassApps }, opacity = "1.0 override 0.92 override" })
+hl.window_rule({ match = { class = nativeGlassApps }, opacity = "1.0 override 0.93 override" })
 
 -- Float Utility Windows
 local floatApps = {

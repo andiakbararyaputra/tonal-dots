@@ -3,8 +3,8 @@
 
 local common = require("./lib/common.luau")
 
-local STATS_POLL_MS = 4000
-local ECO_STATS_POLL_MS = 6000
+local STATS_POLL_MS = 6000
+local ECO_STATS_POLL_MS = 10000
 local LOCKED_POLL_MS = 3600000
 local setIntervalOnce = common.makeIntervalSetter()
 local statsBuf = {}
@@ -31,18 +31,30 @@ local function render(force)
   local isCovered = common.covered(getOutput())
   lastCovered = isCovered
   if isCovered then
-    local timeStr = noctalia.formatTime("{:%a, %d/%m/%y %H:%M}")
+    local datePart = noctalia.formatTime("{:%a · %d %b}")
+    local timePart = noctalia.formatTime("{:%H:%M}")
+    local timeSig = datePart .. "|" .. timePart
     setIntervalOnce(common.msToNextMinute())
-    if not force and lastMode == "clock" and lastTime == timeStr then
+    if not force and lastMode == "clock" and lastTime == timeSig then
       return
     end
     lastMode = "clock"
-    lastTime = timeStr
+    lastTime = timeSig
     lastSig = nil
-    barWidget.render(ui.label({
-      text = timeStr,
-      fontFamily = "Adwaita Sans",
-      fontWeight = "semibold",
+    barWidget.render(ui.row({ gap = 6, align = "center" }, {
+      ui.label({
+        text = datePart,
+        fontFamily = "Adwaita Sans",
+        fontWeight = "medium",
+        color = "on_surface/0.74",
+      }),
+      ui.row({ width = 3, height = 3, radius = 999, fill = "primary/0.80" }, {}),
+      ui.label({
+        text = timePart,
+        fontFamily = "Adwaita Sans",
+        fontWeight = "bold",
+        color = "on_surface",
+      }),
     }))
   else
     setIntervalOnce(lastEco and ECO_STATS_POLL_MS or STATS_POLL_MS)
@@ -54,9 +66,11 @@ local function render(force)
     lastMode = "stats"
     lastTime = nil
     lastSig = sig
-    barWidget.render(ui.row({ gap = 12, align = "center" }, {
+    barWidget.render(ui.row({ gap = 8, align = "center" }, {
       common.stat("cpu", s.cpu, s.cpuColor),
+      common.sepDot(),
       common.stat("temperature", s.temp, s.tempColor),
+      common.sepDot(),
       common.stat("cpu-2", s.ram, s.ramColor),
     }))
   end

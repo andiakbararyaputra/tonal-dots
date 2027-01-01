@@ -94,16 +94,23 @@ function M.stats(out, includeDetails)
   return dst
 end
 
+function M.sepDot()
+  return ui.row({ width = 3, height = 3, radius = 999, fill = "on_surface/0.24" }, {})
+end
+
 function M.stat(glyph, text, color)
-  local glyphProps = { name = glyph, size = 15 }
-  local labelProps = { text = text }
-  if color ~= nil then
-    glyphProps.color = color
-    labelProps.color = color
-  end
-  return ui.row({ gap = 6, align = "center" }, {
-    ui.glyph(glyphProps),
-    ui.label(labelProps),
+  return ui.row({ gap = 5, align = "center" }, {
+    ui.glyph({
+      name = glyph,
+      size = 14,
+      color = color or "primary/0.88",
+    }),
+    ui.label({
+      text = text,
+      fontFamily = "Adwaita Sans",
+      fontWeight = "semibold",
+      color = color or "on_surface/0.92",
+    }),
   })
 end
 

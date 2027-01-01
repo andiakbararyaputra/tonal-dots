@@ -68,11 +68,11 @@ local function ctrlPill(id, glyph, hoverCb, clickCb, isPrimary)
   local fill
   local fg
   if isPrimary then
-    fill = isHovered and "primary" or "primary/0.88"
+    fill = isHovered and "primary" or "primary/0.85"
     fg = "on_primary"
   else
-    fill = isHovered and "surface_container_highest/0.92" or "surface_container/0.32"
-    fg = isHovered and "on_surface" or "on_surface/0.78"
+    fill = isHovered and "surface_container_highest/0.92" or "surface_container/0.38"
+    fg = isHovered and "primary" or "on_surface/0.82"
   end
   return ui.row({
     key = "rail-" .. id,
@@ -148,7 +148,7 @@ render = function(force)
     thumb = ui.row({
       width = 28,
       height = 28,
-      radius = 9,
+      radius = 10,
       clip = true,
       fill = "surface_container/0.55",
       align = "center",
@@ -167,8 +167,8 @@ render = function(force)
     thumb = ui.row({
       width = 28,
       height = 28,
-      radius = 9,
-      fill = cardHovered and "primary/0.30" or "primary/0.18",
+      radius = 10,
+      fill = cardHovered and "primary/0.32" or "primary/0.18",
       align = "center",
       justify = "center",
       onHover = "onMediaCardHover",
@@ -216,9 +216,9 @@ render = function(force)
     justify = "center",
   }, {
     thumb,
-    ui.row({ width = 12, height = 2, radius = 999, fill = "primary/0.45" }, {}),
+    ui.row({ width = 14, height = 2, radius = 999, fill = "primary/0.50" }, {}),
     spineLabel,
-    ui.row({ width = 12, height = 2, radius = 999, fill = "on_surface/0.18" }, {}),
+    ui.row({ width = 14, height = 2, radius = 999, fill = "on_surface/0.22" }, {}),
     controls,
   }))
 end

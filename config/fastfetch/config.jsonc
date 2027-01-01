@@ -4,78 +4,81 @@
     "display": {
         "separator": "  ",
         "key": {
-            "width": 15,
-            "paddingLeft": 2
-        }
+            "width": 17
+        },
+        "constants": [
+            "──────────────────────────────────────────",
+            "  \u001b[90m│\u001b[46G│\u001b[6G\u001b[0m"
+        ]
     },
     "modules": [
         "break",
         {
+            "type": "custom",
+            "format": "  {#90}╭{$1}╮{#}"
+        },
+        {
             "type": "title",
             "color": {
                 "user": "green",
-                "at": "bright_black",
+                "at": "90",
                 "host": "cyan"
             },
-            "format": "  {user-name-colored}{at-symbol-colored}{host-name-colored}"
+            "format": "{$2}{user-name-colored}{at-symbol-colored}{host-name-colored}"
         },
         {
             "type": "custom",
-            "format": "  {#bright_black}────────────────────────────────────{#}"
+            "format": "  {#90}├{$1}┤{#}"
         },
         {
             "type": "os",
-            "key": "󰣇  os",
-            "keyColor": "cyan",
+            "key": "{$2}{#1;36}󰣇  os{#}",
             "format": "{pretty-name}"
         },
         {
             "type": "kernel",
-            "key": "  kernel",
-            "keyColor": "blue",
+            "key": "{$2}{#1;34}  kernel{#}",
             "format": "{release}"
         },
         {
             "type": "wm",
-            "key": "  wm",
-            "keyColor": "magenta",
+            "key": "{$2}{#1;35}  wm{#}",
             "format": "{pretty-name}"
         },
         {
             "type": "shell",
-            "key": "  shell",
-            "keyColor": "green"
+            "key": "{$2}{#1;32}  shell{#}"
         },
         {
             "type": "theme",
-            "key": "󰉼  theme",
-            "keyColor": "blue"
+            "key": "{$2}{#1;34}󰉼  theme{#}"
         },
         {
             "type": "uptime",
-            "key": "󰅐  uptime",
-            "keyColor": "green"
+            "key": "{$2}{#1;32}󰅐  uptime{#}"
         },
         {
             "type": "memory",
-            "key": "  memory",
-            "keyColor": "yellow",
+            "key": "{$2}{#1;33}  memory{#}",
             "format": "{used} / {total} ({percentage})"
         },
         {
             "type": "packages",
-            "key": "  pkgs",
-            "keyColor": "cyan",
+            "key": "{$2}{#1;36}  pkgs{#}",
             "format": "{all}"
         },
         {
             "type": "custom",
-            "format": "  {#bright_black}────────────────────────────────────{#}"
+            "format": "  {#90}├{$1}┤{#}"
         },
         {
             "type": "colors",
-            "symbol": "circle",
-            "paddingLeft": 2
+            "key": "{$2}{#90}󰏘  colors{#}",
+            "symbol": "circle"
+        },
+        {
+            "type": "custom",
+            "format": "  {#90}╰{$1}╯{#}"
         },
         "break"
     ]

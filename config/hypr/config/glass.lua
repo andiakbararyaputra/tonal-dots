@@ -15,26 +15,26 @@ local ECO_FILE      = RUNTIME_DIR .. "/tonal-eco-active"
 local DEFAULT_PRESET = "crystal"
 local PRESET_ORDER = { "crystal", "editorial", "zen", "ink" }
 local PRESET_INDEX = { crystal = 1, editorial = 2, zen = 3, ink = 4 }
-local DEFAULT_REFRACTION = { dark = 30, light = 28 }
-local DEFAULT_VIBRANCY   = { dark = 0.24, light = 0.20 }
-local DEFAULT_SHADOW_OFFSET = { 0, 6 }
+local DEFAULT_REFRACTION = { dark = 32, light = 28 }
+local DEFAULT_VIBRANCY   = { dark = 0.28, light = 0.22 }
+local DEFAULT_SHADOW_OFFSET = { 0, 5 }
 local PRESETS = {
     crystal = {
         id = "crystal",
         label = "Liquid Crystal",
-        gaps_in = 4,
-        gaps_out = 10,
+        gaps_in = 5,
+        gaps_out = 11,
         border_size = 2,
-        rounding = 24,
+        rounding = 22,
         rounding_power = 3.0,
-        dim_strength = 0.06,
+        dim_strength = 0.07,
         blur_mode = "acrylic",
-        acrylic_refraction = { dark = 30, light = 28 },
-        acrylic_clarity = 0.08,
-        vibrancy = { dark = 0.24, light = 0.20 },
+        acrylic_refraction = { dark = 32, light = 28 },
+        acrylic_clarity = 0.06,
+        vibrancy = { dark = 0.28, light = 0.22 },
         glow = true,
-        shadow_range = 22,
-        shadow_offset = { 0, 6 },
+        shadow_range = 18,
+        shadow_offset = { 0, 5 },
         border_style = "specular",
     },
     editorial = {
@@ -43,7 +43,7 @@ local PRESETS = {
         gaps_in = 8,
         gaps_out = 16,
         border_size = 1,
-        rounding = 24,
+        rounding = 22,
         rounding_power = 3.0,
         dim_strength = 0.05,
         blur_mode = "acrylic",
@@ -51,8 +51,8 @@ local PRESETS = {
         acrylic_clarity = 0.14,
         vibrancy = { dark = 0.30, light = 0.24 },
         glow = true,
-        shadow_range = 28,
-        shadow_offset = { 0, 8 },
+        shadow_range = 22,
+        shadow_offset = { 0, 6 },
         border_style = "hairline_specular",
     },
     zen = {
@@ -206,6 +206,7 @@ local function build_blur_config(use_acrylic, is_light, palette, preset)
             variant = VARIANT_KAWASE,
             size = 5,
             passes = 2,
+            xray = true,
             ignore_opacity = true,
             new_optimizations = true,
             special = false,
@@ -220,24 +221,25 @@ local function build_blur_config(use_acrylic, is_light, palette, preset)
     end
 
     local tint_rgb = is_light
-        and blend_hex("f6f9ff", palette.primary, 0.10)
-        or blend_hex(palette.surface, blend_hex("c6d8ec", palette.primary, 0.42), 0.24)
-    local tint_alpha = is_light and "62" or "3f"
+        and blend_hex("f6f9ff", palette.primary, 0.12)
+        or blend_hex(palette.surface, blend_hex("d0e2f5", palette.primary, 0.48), 0.28)
+    local tint_alpha = is_light and "68" or "47"
     local ref = (preset and preset.acrylic_refraction) or DEFAULT_REFRACTION
     local vib = (preset and preset.vibrancy) or DEFAULT_VIBRANCY
-    local clarity = (preset and preset.acrylic_clarity) or 0.08
+    local clarity = (preset and preset.acrylic_clarity) or 0.06
 
     return {
         enabled = true,
         variant = VARIANT_ACRYLIC,
         size = 8,
-        passes = 3,
+        passes = 2,
+        xray = true,
         ignore_opacity = true,
         new_optimizations = true,
         special = false,
         popups = true,
         popups_ignorealpha = 0.15,
-        noise = is_light and 0.010 or 0.011,
+        noise = is_light and 0.011 or 0.012,
         contrast = is_light and 0.96 or 1.04,
         brightness = is_light and 1.08 or 0.92,
         vibrancy = is_light and vib.light or vib.dark,
@@ -339,18 +341,18 @@ local function build_borders(is_light, palette, style)
         return {
             active_border = {
                 colors = {
-                    "rgba(ffffffeb)",
-                    "rgba(ffffff66)",
-                    "rgba(" .. palette.primary .. "a8)",
-                    "rgba(ffffffd4)",
+                    "rgba(fffffff2)",
+                    "rgba(" .. palette.primary .. "b8)",
+                    "rgba(" .. palette.secondary .. "66)",
+                    "rgba(ffffffcf)",
                 },
                 angle = 45,
             },
             inactive_border = {
                 colors = {
-                    "rgba(ffffff99)",
-                    "rgba(" .. palette.surface .. "4d)",
-                    "rgba(ffffff7a)",
+                    "rgba(ffffff85)",
+                    "rgba(" .. palette.surface .. "45)",
+                    "rgba(ffffff66)",
                 },
                 angle = 45,
             },
@@ -360,18 +362,18 @@ local function build_borders(is_light, palette, style)
     return {
         active_border = {
             colors = {
-                "rgba(ffffffcc)",
-                "rgba(ffffff2b)",
-                "rgba(" .. palette.primary .. "b0)",
-                "rgba(ffffff8a)",
+                "rgba(ffffffd9)",
+                "rgba(" .. palette.primary .. "c4)",
+                "rgba(" .. palette.secondary .. "59)",
+                "rgba(ffffff7a)",
             },
             angle = 45,
         },
         inactive_border = {
             colors = {
-                "rgba(ffffff59)",
-                "rgba(" .. palette.surface .. "6b)",
-                "rgba(ffffff33)",
+                "rgba(ffffff2e)",
+                "rgba(" .. palette.surface .. "73)",
+                "rgba(ffffff17)",
             },
             angle = 45,
         },
@@ -386,21 +388,21 @@ local function build_glow(use_acrylic, is_light, palette)
     if is_light then
         return {
             enabled = true,
-            range = 11,
+            range = 14,
             render_power = 2,
             color = {
                 colors = {
-                    "rgba(ffffff82)",
-                    "rgba(ffffff1c)",
-                    "rgba(" .. blend_hex("ffffff", palette.primary, 0.25) .. "5c)",
+                    "rgba(ffffff8a)",
+                    "rgba(ffffff20)",
+                    "rgba(" .. blend_hex("ffffff", palette.primary, 0.35) .. "61)",
                 },
                 angle = 45,
             },
             color_inactive = {
                 colors = {
-                    "rgba(ffffff45)",
-                    "rgba(ffffff0d)",
-                    "rgba(ffffff2e)",
+                    "rgba(ffffff38)",
+                    "rgba(ffffff0a)",
+                    "rgba(ffffff24)",
                 },
                 angle = 45,
             },
@@ -409,21 +411,21 @@ local function build_glow(use_acrylic, is_light, palette)
 
     return {
         enabled = true,
-        range = 11,
+        range = 14,
         render_power = 2,
         color = {
             colors = {
-                "rgba(ffffff5c)",
-                "rgba(ffffff10)",
-                "rgba(" .. blend_hex("ffffff", palette.primary, 0.35) .. "42)",
+                "rgba(ffffff66)",
+                "rgba(ffffff14)",
+                "rgba(" .. blend_hex("ffffff", palette.primary, 0.42) .. "4d)",
             },
             angle = 45,
         },
         color_inactive = {
             colors = {
-                "rgba(ffffff26)",
+                "rgba(ffffff1c)",
                 "rgba(ffffff08)",
-                "rgba(ffffff1a)",
+                "rgba(ffffff14)",
             },
             angle = 45,
         },
@@ -437,11 +439,11 @@ local function build_shadow(enabled, is_light, preset)
 
     return {
         enabled = true,
-        range = (preset and preset.shadow_range) or 22,
+        range = (preset and preset.shadow_range) or 18,
         render_power = 3,
         offset = (preset and preset.shadow_offset) or DEFAULT_SHADOW_OFFSET,
-        color = is_light and "rgba(0000002e)" or "rgba(00000042)",
-        color_inactive = is_light and "rgba(0000001a)" or "rgba(00000026)",
+        color = is_light and "rgba(00000030)" or "rgba(0000004f)",
+        color_inactive = is_light and "rgba(00000017)" or "rgba(00000029)",
     }
 end
 

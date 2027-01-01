@@ -3,3 +3,7 @@ export QT_QPA_PLATFORMTHEME='qtengine'
 export QT_WAYLAND_DISABLE_WINDOWDECORATION='1'
 export QT_AUTO_SCREEN_SCALE_FACTOR='1'
 
+# ########### Performance ###########
+export NO_AT_BRIDGE='1'
+export QT_LINUX_ACCESSIBILITY_ALWAYS_ON='0'
+

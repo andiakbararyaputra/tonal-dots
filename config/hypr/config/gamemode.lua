@@ -2,16 +2,17 @@
 -- Sets DND + Caffeine + hides desktop widgets + applies adaptive power profile,
 -- then restores prior DND/caffeine/widgets/profile on exit without blocking Hyprland.
 
-local RUNTIME_DIR        = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
-local ACTIVE_FILE        = RUNTIME_DIR .. "/tonal-gamemode-active"
-local META_FILE          = RUNTIME_DIR .. "/tonal-gamemode-meta"
-local ECO_FILE           = RUNTIME_DIR .. "/tonal-eco-active"
-local PREV_DND_FILE      = RUNTIME_DIR .. "/tonal-gamemode-prev-dnd"
-local CAFFEINE_FILE      = RUNTIME_DIR .. "/tonal-caffeine-active"
-local PREV_CAFFEINE_FILE = RUNTIME_DIR .. "/tonal-gamemode-prev-caffeine"
-local POWER_HOOK         = (os.getenv("HOME") or "") .. "/.config/noctalia/hooks/power-profile.sh"
-local STATUS_HOOK        = (os.getenv("HOME") or "") .. "/.config/noctalia/hooks/sync-status.sh"
-local LEAVE_FALLBACK_MS  = 1500
+local RUNTIME_DIR            = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
+local ACTIVE_FILE            = RUNTIME_DIR .. "/tonal-gamemode-active"
+local META_FILE              = RUNTIME_DIR .. "/tonal-gamemode-meta"
+local ECO_FILE               = RUNTIME_DIR .. "/tonal-eco-active"
+local XWAYLAND_DISABLED_FILE = RUNTIME_DIR .. "/tonal-xwayland-disabled"
+local PREV_DND_FILE          = RUNTIME_DIR .. "/tonal-gamemode-prev-dnd"
+local CAFFEINE_FILE          = RUNTIME_DIR .. "/tonal-caffeine-active"
+local PREV_CAFFEINE_FILE     = RUNTIME_DIR .. "/tonal-gamemode-prev-caffeine"
+local POWER_HOOK             = (os.getenv("HOME") or "") .. "/.config/noctalia/hooks/power-profile.sh"
+local STATUS_HOOK            = (os.getenv("HOME") or "") .. "/.config/noctalia/hooks/sync-status.sh"
+local LEAVE_FALLBACK_MS      = 1500
 
 local M = {}
 local active = false
@@ -130,10 +131,12 @@ function M.enter(manual, notify)
         cf:write("1\n")
         cf:close()
     end
+    local xwayland_cmd = file_exists(XWAYLAND_DISABLED_FILE) and "hyprctl reload >/dev/null 2>&1; " or ""
     local notify_cmd = notify and "noctalia msg osd-show device-gamepad-2 'Gaming Mode: On'; " or ""
     hl.exec_cmd(string.format(
         "sh -c %s >/dev/null 2>&1",
         sh_quote(
+            xwayland_cmd ..
             notify_cmd ..
             "prev=$(noctalia msg notification-dnd-status 2>/dev/null); " ..
             "set -- $prev; prev=${1:-off}; " ..
@@ -195,6 +198,7 @@ function M.leave(notify)
     )
     local finish_cmd = "; hyprctl eval " .. sh_quote(finish_lua)
     local notify_cmd = notify and "; noctalia msg osd-show device-gamepad-2 'Gaming Mode: Off'" or ""
+    local xwayland_cmd = file_exists(XWAYLAND_DISABLED_FILE) and "; hyprctl reload >/dev/null 2>&1; pkill -INT -x Xwayland 2>/dev/null || true" or ""
     hl.exec_cmd(string.format(
         "sh -c %s >/dev/null 2>&1",
         sh_quote(
@@ -210,7 +214,8 @@ function M.leave(notify)
             sh_quote(POWER_HOOK) .. "; " ..
             sh_quote(STATUS_HOOK) ..
             finish_cmd ..
-            notify_cmd
+            notify_cmd ..
+            xwayland_cmd
         )
     ))
     -- Safety fallback in case hyprctl eval in the shell fails to run finish_leave.

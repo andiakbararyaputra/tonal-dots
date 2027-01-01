@@ -14,6 +14,7 @@ caffeine_file="$runtime_dir/tonal-caffeine-active"
 eco_file="$runtime_dir/tonal-eco-active"
 gamemode_file="$runtime_dir/tonal-gamemode-active"
 glass_disabled_file="$runtime_dir/tonal-glass-disabled"
+xwayland_disabled_file="$runtime_dir/tonal-xwayland-disabled"
 
 # Nerd Font icons (verified in JetBrainsMono Nerd Font).
 readonly ICO_POWER=$'\uf0e7'
@@ -1122,6 +1123,19 @@ manage_dock() {
     done
 }
 
+toggle_xwayland() {
+    if [[ -f "$xwayland_disabled_file" ]]; then
+        rm -f "$xwayland_disabled_file"
+        hyprctl reload >/dev/null 2>&1 || true
+        osd device-desktop "XWayland: On"
+    else
+        printf '1\n' > "$xwayland_disabled_file"
+        hyprctl reload >/dev/null 2>&1 || true
+        [[ ! -f "$gamemode_file" ]] && pkill -INT -x Xwayland 2>/dev/null || true
+        osd device-desktop "XWayland: Off (~71 MiB Saved)"
+    fi
+}
+
 clear_clipboard() {
     noctalia msg clipboard-clear >/dev/null 2>&1 || true
     osd clipboard-x "Clipboard Cleared"
@@ -1737,6 +1751,8 @@ else
     glass_status="on"
 fi
 
+[[ -f "$xwayland_disabled_file" ]] && xwayland_status="off" || xwayland_status="on"
+
 choice="$(
     printf '%s\n' \
         "${ICO_POWER}  [Power] Power Profile [$power_profile · $bat_info] — Cycle" \
@@ -1764,6 +1780,7 @@ choice="$(
         "${ICO_MIXER}  [Audio] App Volume Mixer — Mute / Adjust App Streams" \
         "${ICO_VOL_UP}  [Audio] Audio Output — Switch Sink" \
         "${ICO_MIC}  [Audio] Audio Input (Mic) — Switch Source" \
+        "${ICO_MONITOR}  [System] XWayland [$xwayland_status] — Toggle (~71 MiB RAM)" \
         "${ICO_TRASH}  [System] Clear Clipboard — Wipe History" \
         "${ICO_SYNC}  [System] Reload & Sync Desktop — Re-apply Hooks & Hyprland" \
         "${ICO_KEYS}  [System] Keybind Cheatsheet — Browse Shortcuts" |
@@ -1798,6 +1815,7 @@ case "$choice" in
     *"[Audio]"*"App Volume Mixer "*)    app_volume_mixer ;;
     *"[Audio]"*"Audio Output "*)        switch_audio_sink ;;
     *"[Audio]"*"Audio Input "*)         switch_audio_source ;;
+    *"[System]"*"XWayland ["*)          toggle_xwayland ;;
     *"[System]"*"Clear Clipboard "*)    clear_clipboard ;;
     *"[System]"*"Reload & Sync "*)      reload_and_sync ;;
     *"[System]"*"Keybind Cheatsheet "*) show_keybinds ;;

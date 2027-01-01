@@ -25,8 +25,8 @@ done < "$hypr_colors"
 
 [[ -n "$primary" && -n "$secondary" ]] || exit 0
 
-c1="#${primary,,}4d"
-c2="#${secondary,,}40"
+c1="#${primary,,}54"
+c2="#${secondary,,}45"
 pair="${c1}:${c2}"
 
 [[ -d "$state_dir" ]] || mkdir -p "$state_dir"

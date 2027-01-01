@@ -29,7 +29,7 @@ send_notify() {
 
 case "$battery_state" in
     discharging)
-        if (( previous > 20 && percent <= 20 )) && [[ -x "$power_hook" ]]; then
+        if (( previous > 35 && percent <= 35 )) && [[ -x "$power_hook" ]]; then
             "$power_hook" >/dev/null 2>&1 || true
         fi
         if (( previous >= 5 && percent < 5 )); then
@@ -41,7 +41,7 @@ case "$battery_state" in
         fi
         ;;
     charging|full|fully-charged)
-        if (( previous <= 20 && percent > 20 )) && [[ -x "$power_hook" ]]; then
+        if (( previous <= 35 && percent > 35 )) && [[ -x "$power_hook" ]]; then
             "$power_hook" >/dev/null 2>&1 || true
         fi
         if (( previous < 100 && percent == 100 )); then

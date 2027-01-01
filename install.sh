@@ -39,6 +39,8 @@ LINKS=(
     "gtk4-glass|config/gtk-4.0/glass-dark.css|$CONFIG_HOME/gtk-4.0/glass-dark.css"
     "gtk4-glass|config/gtk-4.0/glass-light.css|$CONFIG_HOME/gtk-4.0/glass-light.css"
     "autostart|config/autostart/print-applet.desktop|$CONFIG_HOME/autostart/print-applet.desktop"
+    "autostart|config/autostart/limine-snapper-notify.desktop|$CONFIG_HOME/autostart/limine-snapper-notify.desktop"
+    "autostart|config/autostart/at-spi-dbus-bus.desktop|$CONFIG_HOME/autostart/at-spi-dbus-bus.desktop"
 )
 
 # Runtime-mutated files: copied once if missing (or replaced if previously symlinked into $REPO).

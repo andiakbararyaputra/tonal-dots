@@ -3,8 +3,8 @@
 
 local common = require("./lib/common.luau")
 
-local STATS_POLL_MS = 4000
-local ECO_STATS_POLL_MS = 6000
+local STATS_POLL_MS = 8000
+local ECO_STATS_POLL_MS = 12000
 local HIDDEN_POLL_MS = 3600000
 local setIntervalOnce = common.makeIntervalSetter()
 local statsBuf = {}
@@ -57,10 +57,12 @@ local function render(force)
   lastSig = sig
   local items = { common.stat("cpu", s.cpu, s.cpuColor) }
   if hovered then
-    items[2] = common.stat("temperature", s.temp, s.tempColor)
-    items[3] = common.stat("cpu-2", s.ram, s.ramColor)
+    items[2] = common.sepDot()
+    items[3] = common.stat("temperature", s.temp, s.tempColor)
+    items[4] = common.sepDot()
+    items[5] = common.stat("cpu-2", s.ram, s.ramColor)
   end
-  barWidget.render(ui.row({ gap = 12, align = "center", onHover = "onHover" }, items))
+  barWidget.render(ui.row({ gap = 8, align = "center", onHover = "onHover" }, items))
 end
 
 function onHover(state)

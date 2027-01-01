@@ -256,11 +256,22 @@ local function render()
     table.insert(groups, ui.row({ gap = 4, align = "center", onClick = "onScratchpadClicked" }, scratchChildren))
   end
 
+  local rowChildren = groups
+  if #groups > 1 then
+    rowChildren = {}
+    for i = 1, #groups do
+      if i > 1 then
+        table.insert(rowChildren, ui.row({ width = 1, height = 12, radius = 999, fill = "on_surface/0.18" }, {}))
+      end
+      table.insert(rowChildren, groups[i])
+    end
+  end
+
   if lastVisible ~= true then
     lastVisible = true
     barWidget.setVisible(true)
   end
-  barWidget.render(ui.row({ gap = 10, align = "center" }, groups))
+  barWidget.render(ui.row({ gap = 8, align = "center" }, rowChildren))
 end
 
 local function parsePayload(raw)

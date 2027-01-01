@@ -129,18 +129,18 @@ render = function(force)
     timeWidget = ui.row({ gap = 4, align = "center", justify = "center" }, {
       ui.label({
         text = hourStr,
-        fontSize = 72,
+        fontSize = 68,
         fontWeight = "bold",
         fontFamily = "Adwaita Sans",
         color = "on_surface",
       }),
-      ui.column({ gap = 12, paddingH = 5, align = "center", justify = "center" }, {
-        ui.row({ width = 9, height = 9, radius = 999, fill = "primary" }, {}),
-        ui.row({ width = 9, height = 9, radius = 999, fill = "primary" }, {}),
+      ui.column({ gap = 11, paddingH = 6, align = "center", justify = "center" }, {
+        ui.row({ width = 7, height = 7, radius = 999, fill = "primary" }, {}),
+        ui.row({ width = 7, height = 7, radius = 999, fill = "primary" }, {}),
       }),
       ui.label({
         text = minStr,
-        fontSize = 72,
+        fontSize = 68,
         fontWeight = "bold",
         fontFamily = "Adwaita Sans",
         color = "on_surface",
@@ -149,7 +149,7 @@ render = function(force)
   else
     timeWidget = ui.label({
       text = timeStr,
-      fontSize = 72,
+      fontSize = 68,
       fontWeight = "bold",
       fontFamily = "Adwaita Sans",
       color = "on_surface",
@@ -158,7 +158,7 @@ render = function(force)
 
   local rows = {
     ui.row({
-      fill = "surface_container/0.54",
+      fill = "primary/0.16",
       radius = 999,
       paddingH = 14,
       paddingV = 4,
@@ -167,10 +167,10 @@ render = function(force)
     }, {
       ui.label({
         text = dateStr,
-        fontSize = 13,
+        fontSize = 12,
         fontWeight = "semibold",
         fontFamily = "Adwaita Sans",
-        color = "on_surface/0.92",
+        color = "primary",
       }),
     }),
     timeWidget,
@@ -178,8 +178,8 @@ render = function(force)
 
   if type(pomo) == "table" and pomo.active == true then
     local paused = pomo.paused == true
-    local fill = paused and (pomoHovered and "surface_container/0.72" or "surface_container/0.52")
-      or (pomoHovered and "surface_container/0.76" or "surface_container/0.62")
+    local fill = paused and (pomoHovered and "surface_container_highest/0.82" or "surface_container_highest/0.64")
+      or (pomoHovered and "surface_container_highest/0.86" or "surface_container_highest/0.72")
     local fg = paused and "on_surface/0.68" or "on_surface/0.95"
     local iconColor = paused and "on_surface/0.68" or "primary"
     table.insert(rows, ui.row({
@@ -240,7 +240,7 @@ render = function(force)
       local handler = appHandlers[appKey]
       table.insert(icons, ui.row({
         key = appKey,
-        fill = isHovered and "surface_container/0.72" or "surface_container/0.56",
+        fill = isHovered and "surface_container_highest/0.86" or "surface_container_highest/0.72",
         radius = 999,
         paddingH = 10,
         paddingV = 5,
@@ -263,7 +263,7 @@ render = function(force)
       local count = hovered.count or 1
       local caption = count > 1 and (hovered.name .. " · " .. tostring(count)) or hovered.name
       table.insert(rows, ui.row({
-        fill = "surface_container/0.60",
+        fill = "surface_container_highest/0.78",
         radius = 999,
         paddingH = 10,
         paddingV = 3,
@@ -280,7 +280,17 @@ render = function(force)
     end
   end
 
-  desktopWidget.render(ui.column({ gap = 8, align = "center", justify = "center" }, rows))
+  desktopWidget.render(ui.column({
+    fill = "surface_container/0.58",
+    border = "outline_variant/0.48",
+    borderWidth = 1,
+    radius = 28,
+    paddingH = 28,
+    paddingV = 16,
+    gap = 7,
+    align = "center",
+    justify = "center",
+  }, rows))
 end
 
 local function scheduleNextMinute()
