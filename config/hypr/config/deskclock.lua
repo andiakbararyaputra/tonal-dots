@@ -48,6 +48,7 @@ local M = {}
 local rects = {}
 local alerted_ws = {}
 local unread_keys = {}
+local last_unread_csv = ""
 local last_payload = nil
 local last_badge_scratch = nil
 local last_badge_pip = nil
@@ -550,6 +551,10 @@ end
 
 function M.set_unread_keys(csv)
     local s = tostring(csv or "")
+    if s == last_unread_csv then
+        return
+    end
+    last_unread_csv = s
     if s == "" then
         if next(unread_keys) ~= nil then
             unread_keys = {}

@@ -14,9 +14,23 @@ done
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
 cache_file="$runtime_dir/tonal-status-payload"
 
+# Coalesce overlapping startup/hook runs without dropping explicit --force or --sync-eco syncs.
+exec 8>"$runtime_dir/tonal-sync-status.lock"
+if (( force == 1 || sync_eco == 1 )); then
+    flock 8
+else
+    flock -n 8 || exit 0
+fi
+
 get_power_profile() {
     local out=""
     REPLY=""
+    case "${NOCTALIA_POWER_PROFILE:-}" in
+        power-saver|balanced|performance)
+            REPLY="$NOCTALIA_POWER_PROFILE"
+            return 0
+            ;;
+    esac
     if command -v busctl >/dev/null 2>&1; then
         out="$(busctl get-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles ActiveProfile 2>/dev/null || true)"
         if [[ "$out" =~ ^s[[:space:]]+\"([^\"]+)\" ]]; then
@@ -65,13 +79,17 @@ eco=0
 [[ -f "$runtime_dir/tonal-eco-active" ]] && eco=1
 
 dnd=0
-if (( has_noctalia == 1 )); then
+if [[ "${TONAL_KNOWN_DND:-}" == "0" || "${TONAL_KNOWN_DND:-}" == "1" ]]; then
+    dnd="$TONAL_KNOWN_DND"
+elif (( has_noctalia == 1 )); then
     dnd_raw="$(noctalia msg notification-dnd-status 2>/dev/null || true)"
     [[ "${dnd_raw//[[:space:]]/}" == "on" ]] && dnd=1
 fi
 
 lowhz=0
-if (( has_hyprctl == 1 )); then
+if [[ "${TONAL_KNOWN_LOWHZ:-}" == "0" || "${TONAL_KNOWN_LOWHZ:-}" == "1" ]]; then
+    lowhz="$TONAL_KNOWN_LOWHZ"
+elif (( has_hyprctl == 1 )); then
     mon_out="$(hyprctl monitors 2>/dev/null || true)"
     in_edp=0
     while IFS= read -r line; do

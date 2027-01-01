@@ -39,7 +39,17 @@ if status is-interactive
     # Prompt, direnv, zoxide, fzf (init scripts cached in ~/.cache/fish)
     __cached_source starship init fish --print-full-init
     __cached_source direnv hook fish
-    __cached_source zoxide init fish --cmd cd
+    __cached_source zoxide init fish --no-cmd
+    if functions -q __zoxide_z
+        complete --erase --command cd
+        function cd --wraps=__zoxide_z --description 'alias cd=__zoxide_z'
+            __zoxide_z $argv
+        end
+        complete --erase --command cdi
+        function cdi --wraps=__zoxide_zi --description 'alias cdi=__zoxide_zi'
+            __zoxide_zi $argv
+        end
+    end
 
     set -gx FZF_DEFAULT_COMMAND 'fd --type f --hidden --follow --exclude .git'
     set -gx FZF_DEFAULT_OPTS "--color=16 --height=45% --layout=reverse --border=rounded --margin=1,2 --padding=0,1 --info=inline-right --prompt='❯ ' --pointer='▸' --marker='•'"
@@ -47,11 +57,42 @@ if status is-interactive
     set -gx FZF_CTRL_T_OPTS "--preview 'bat --color=always --style=numbers --line-range=:300 {}'"
     set -gx FZF_ALT_C_COMMAND 'fd --type d --hidden --follow --exclude .git'
     set -gx FZF_ALT_C_OPTS "--preview 'eza --tree --level=2 --icons=always --color=always {}'"
-    __cached_source fzf --fish
+    # Lazy-load fzf --fish widget bodies on first keypress while keeping all bindings instant
+    if command -q fzf
+        function __tonal_load_fzf
+            functions -e __tonal_load_fzf fzf-history-widget fzf-file-widget fzf-cd-widget fzf_complete
+            __cached_source fzf --fish
+        end
+        function fzf-history-widget; __tonal_load_fzf; and fzf-history-widget $argv; end
+        function fzf-file-widget; __tonal_load_fzf; and fzf-file-widget $argv; end
+        function fzf-cd-widget; __tonal_load_fzf; and fzf-cd-widget $argv; end
+        function fzf_complete -w fzf; __tonal_load_fzf; and fzf_complete $argv; end
+        bind \cr fzf-history-widget
+        bind -M insert \cr fzf-history-widget
+        bind \ct fzf-file-widget
+        bind -M insert \ct fzf-file-widget
+        bind \ec fzf-cd-widget
+        bind -M insert \ec fzf-cd-widget
+        bind shift-tab fzf_complete
+        bind -M insert shift-tab fzf_complete
+    end
 
-    # Collapse previous prompts to just the prompt character
+    # Collapse previous prompts to just the prompt character (zero-fork builtin matching starship.toml)
     function starship_transient_prompt_func
-        starship module character $argv
+        switch "$STARSHIP_KEYMAP"
+            case default
+                printf '\e[1;34m❮\e[0m '
+            case replace_one replace
+                printf '\e[1;35m❮\e[0m '
+            case visual
+                printf '\e[1;33m❮\e[0m '
+            case '*'
+                if test "$STARSHIP_CMD_STATUS" = 0
+                    printf '\e[1;32m❯\e[0m '
+                else
+                    printf '\e[1;31m❯\e[0m '
+                end
+        end
     end
     functions -q enable_transience && enable_transience
 

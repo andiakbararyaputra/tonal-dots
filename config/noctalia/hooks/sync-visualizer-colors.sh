@@ -36,10 +36,14 @@ if (( force == 0 )) && [[ "$cached" == "$pair" ]]; then
     exit 0
 fi
 
+# Overlap Noctalia CLI client startups in parallel while daemon handles IPC sequentially.
 for widget in audio_wave_edp audio_wave_hdmi; do
-    noctalia msg config-set "desktop_widgets.widget.${widget}.settings.color_1" "$c1" >/dev/null 2>&1 || true
-    noctalia msg config-set "desktop_widgets.widget.${widget}.settings.color_2" "$c2" >/dev/null 2>&1 || true
-    noctalia msg config-set "desktop_widgets.widget.${widget}.settings.show_wave" true >/dev/null 2>&1 || true
+    noctalia msg config-set "desktop_widgets.widget.${widget}.settings.color_1" "$c1" >/dev/null 2>&1 &
+    noctalia msg config-set "desktop_widgets.widget.${widget}.settings.color_2" "$c2" >/dev/null 2>&1 &
+    if (( force == 1 )); then
+        noctalia msg config-set "desktop_widgets.widget.${widget}.settings.show_wave" true >/dev/null 2>&1 &
+    fi
 done
+wait || true
 
 printf '%s\n' "$pair" > "${cache_file}.tmp" && mv -f "${cache_file}.tmp" "$cache_file"

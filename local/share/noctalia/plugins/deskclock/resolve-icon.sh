@@ -7,6 +7,49 @@ name="${name#file://}"
 [[ -n "$name" ]] || exit 0
 [[ "$name" == /* && -f "$name" ]] && { printf '%s\n' "$name"; exit 0; }
 
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
+cache_file="$cache_dir/tonal-icon-cache.tsv"
+
+# Fast-path persistent lookup (self-healing if a cached icon file disappears).
+if [[ "$name" != *$'\t'* && "$name" != *$'\n'* && -r "$cache_file" ]]; then
+    while IFS=$'\t' read -r ck cp; do
+        if [[ "$ck" == "$name" ]]; then
+            if [[ -n "$cp" && -f "$cp" ]]; then
+                printf '%s\n' "$cp"
+                exit 0
+            fi
+            break
+        fi
+    done < "$cache_file"
+fi
+
+emit_and_cache() {
+    local resolved="$1"
+    printf '%s\n' "$resolved"
+    if [[ "$name" != *$'\t'* && "$name" != *$'\n'* && "$resolved" != *$'\t'* && "$resolved" != *$'\n'* ]]; then
+        [[ -d "$cache_dir" ]] || mkdir -p "$cache_dir" 2>/dev/null || true
+        if [[ -d "$cache_dir" ]]; then
+            local -a kept=()
+            local ck cp
+            if [[ -r "$cache_file" ]]; then
+                while IFS=$'\t' read -r ck cp; do
+                    [[ -n "$ck" && "$ck" != "$name" && -n "$cp" ]] && kept+=("${ck}"$'\t'"${cp}")
+                done < "$cache_file"
+            fi
+            local count=${#kept[@]}
+            local start=0
+            (( count >= 256 )) && start=$(( count - 255 ))
+            {
+                for ((i = start; i < count; i++)); do
+                    printf '%s\n' "${kept[i]}"
+                done
+                printf '%s\t%s\n' "$name" "$resolved"
+            } > "${cache_file}.tmp.$$" 2>/dev/null && mv -f "${cache_file}.tmp.$$" "$cache_file" 2>/dev/null || rm -f "${cache_file}.tmp.$$" 2>/dev/null
+        fi
+    fi
+    exit 0
+}
+
 lower="${name,,}"
 icon="$lower"
 appdirs=()
@@ -64,7 +107,7 @@ elif [[ -n "$desktop" ]]; then
 fi
 
 icon="${icon%$'\r'}"
-[[ "$icon" == /* && -f "$icon" ]] && { printf '%s\n' "$icon"; exit 0; }
+[[ "$icon" == /* && -f "$icon" ]] && emit_and_cache "$icon"
 icon="${icon%.png}"
 icon="${icon%.svg}"
 
@@ -76,12 +119,12 @@ for theme in Papirus-Dark Papirus hicolor breeze Adwaita; do
             appsdir="$dir/$size/apps"
             [[ -d "$appsdir" ]] || continue
             for f in "$appsdir/$icon.svg" "$appsdir/$icon.png"; do
-                [[ -f "$f" ]] && { printf '%s\n' "$f"; exit 0; }
+                [[ -f "$f" ]] && emit_and_cache "$f"
             done
         done
     done
 done
 
 for f in "/usr/share/pixmaps/$icon.svg" "/usr/share/pixmaps/$icon.png"; do
-    [[ -f "$f" ]] && { printf '%s\n' "$f"; exit 0; }
+    [[ -f "$f" ]] && emit_and_cache "$f"
 done

@@ -8,6 +8,7 @@ local META_FILE              = RUNTIME_DIR .. "/tonal-gamemode-meta"
 local ECO_FILE               = RUNTIME_DIR .. "/tonal-eco-active"
 local XWAYLAND_DISABLED_FILE = RUNTIME_DIR .. "/tonal-xwayland-disabled"
 local PREV_DND_FILE          = RUNTIME_DIR .. "/tonal-gamemode-prev-dnd"
+local STATUS_PAYLOAD_FILE    = RUNTIME_DIR .. "/tonal-status-payload"
 local CAFFEINE_FILE          = RUNTIME_DIR .. "/tonal-caffeine-active"
 local PREV_CAFFEINE_FILE     = RUNTIME_DIR .. "/tonal-gamemode-prev-caffeine"
 local POWER_HOOK             = (os.getenv("HOME") or "") .. "/.config/noctalia/hooks/power-profile.sh"
@@ -132,21 +133,29 @@ function M.enter(manual, notify)
         cf:close()
     end
     local xwayland_cmd = file_exists(XWAYLAND_DISABLED_FILE) and "hyprctl reload >/dev/null 2>&1; " or ""
-    local notify_cmd = notify and "noctalia msg osd-show device-gamepad-2 'Gaming Mode: On'; " or ""
+    local notify_cmd = notify and "noctalia msg osd-show device-gamepad-2 'Gaming Mode: On' & " or ""
     hl.exec_cmd(string.format(
         "sh -c %s >/dev/null 2>&1",
         sh_quote(
             xwayland_cmd ..
-            notify_cmd ..
-            "prev=$(noctalia msg notification-dnd-status 2>/dev/null); " ..
-            "set -- $prev; prev=${1:-off}; " ..
-            "[ \"$prev\" = on ] || prev=off; " ..
+            "prev=''; " ..
+            "if [ -r " .. sh_quote(STATUS_PAYLOAD_FILE) .. " ]; then " ..
+            "  IFS= read -r _p < " .. sh_quote(STATUS_PAYLOAD_FILE) .. " 2>/dev/null || _p=''; " ..
+            "  case \",$_p,\" in *,dnd=1,*) prev=on ;; *,dnd=0,*) prev=off ;; esac; " ..
+            "fi; " ..
+            "if [ -z \"$prev\" ]; then " ..
+            "  prev=$(noctalia msg notification-dnd-status 2>/dev/null); " ..
+            "  set -- $prev; prev=${1:-off}; " ..
+            "  [ \"$prev\" = on ] || prev=off; " ..
+            "fi; " ..
             "printf '%s\\n' \"$prev\" > " .. sh_quote(PREV_DND_FILE) .. "; " ..
-            "noctalia msg notification-dnd-set on; " ..
-            "noctalia msg caffeine-enable; " ..
-            "noctalia msg desktop-widgets-hide; " ..
-            sh_quote(POWER_HOOK) .. "; " ..
-            sh_quote(STATUS_HOOK)
+            notify_cmd ..
+            "noctalia msg notification-dnd-set on & " ..
+            "noctalia msg caffeine-enable & " ..
+            "noctalia msg desktop-widgets-hide & " ..
+            sh_quote(POWER_HOOK) .. " & " ..
+            "wait; " ..
+            "TONAL_KNOWN_DND=1 " .. sh_quote(STATUS_HOOK)
         )
     ))
 end
@@ -190,14 +199,14 @@ function M.leave(notify)
     local caffeine_cmd = ""
     if restore_caffeine then
         os.remove(CAFFEINE_FILE)
-        caffeine_cmd = "noctalia msg caffeine-disable; "
+        caffeine_cmd = "noctalia msg caffeine-disable & "
     end
     local finish_lua = string.format(
         'local gm = package.loaded["config.gamemode"]; if gm and gm.finish_leave then gm.finish_leave(%d) else local dc = package.loaded["config.deskclock"]; if dc and dc.sync then dc.sync(true) end end',
         gen
     )
     local finish_cmd = "; hyprctl eval " .. sh_quote(finish_lua)
-    local notify_cmd = notify and "; noctalia msg osd-show device-gamepad-2 'Gaming Mode: Off'" or ""
+    local notify_cmd = notify and "noctalia msg osd-show device-gamepad-2 'Gaming Mode: Off' & " or ""
     local xwayland_cmd = file_exists(XWAYLAND_DISABLED_FILE) and "; hyprctl reload >/dev/null 2>&1; pkill -INT -x Xwayland 2>/dev/null || true" or ""
     hl.exec_cmd(string.format(
         "sh -c %s >/dev/null 2>&1",
@@ -209,12 +218,14 @@ function M.leave(notify)
             "  [ \"$p\" = on ] && prev=on; " ..
             "  rm -f " .. sh_quote(PREV_DND_FILE) .. "; " ..
             "fi; " ..
-            "noctalia msg notification-dnd-set \"$prev\"; " ..
+            "noctalia msg notification-dnd-set \"$prev\" & " ..
             caffeine_cmd ..
-            sh_quote(POWER_HOOK) .. "; " ..
-            sh_quote(STATUS_HOOK) ..
-            finish_cmd ..
             notify_cmd ..
+            sh_quote(POWER_HOOK) .. " & " ..
+            "wait; " ..
+            "dnd_flag=0; [ \"$prev\" = on ] && dnd_flag=1; " ..
+            "TONAL_KNOWN_DND=\"$dnd_flag\" " .. sh_quote(STATUS_HOOK) ..
+            finish_cmd ..
             xwayland_cmd
         )
     ))

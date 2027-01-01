@@ -321,43 +321,89 @@ read_rfkill_status() {
 }
 
 parse_noctalia_toml_file() {
-    local file="$1" line="" section=""
+    local file="$1" line="" section="" val=""
+    local -a _lines=()
     [[ -r "$file" ]] || return 0
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        line="${line#"${line%%[![:space:]]*}"}"
-        line="${line%"${line##*[![:space:]]}"}"
-        [[ -z "$line" || "${line:0:1}" == "#" ]] && continue
-        if [[ "$line" =~ ^\[([^]]+)\]$ ]]; then
-            section="${BASH_REMATCH[1]}"
-            continue
-        fi
-        case "$section" in
-            dock)
-                if [[ "$line" =~ ^enabled[[:space:]]*=[[:space:]]*(true|false) ]]; then
-                    fast_dock_raw="${BASH_REMATCH[1]}"
-                fi
+    mapfile -t _lines < "$file"
+    for line in "${_lines[@]}"; do
+        [[ -z "$line" ]] && continue
+        # Fast-skip lines outside target sections without regex or trim overhead.
+        case "$line" in
+            '['*']'*)
+                section="${line#\[}"
+                section="${section%%\]*}"
+                continue
                 ;;
-            theme)
-                if [[ "$line" =~ ^mode[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
-                    fast_theme_mode="${BASH_REMATCH[1]}"
-                elif [[ "$line" =~ ^source[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
-                    fast_theme_src="${BASH_REMATCH[1]}"
-                elif [[ "$line" =~ ^wallpaper_scheme[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
-                    fast_theme_wp="${BASH_REMATCH[1]}"
-                elif [[ "$line" =~ ^builtin[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
-                    fast_theme_builtin="${BASH_REMATCH[1]}"
-                elif [[ "$line" =~ ^community_palette[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
-                    fast_theme_community="${BASH_REMATCH[1]}"
-                elif [[ "$line" =~ ^custom_scheme[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
-                    fast_theme_custom="${BASH_REMATCH[1]}"
+            *'['*']'*)
+                line="${line#"${line%%[![:space:]]*}"}"
+                if [[ "${line:0:1}" == "[" ]]; then
+                    section="${line#\[}"
+                    section="${section%%\]*}"
+                    continue
                 fi
                 ;;
         esac
-    done < "$file"
+        case "$section" in
+            dock)
+                case "$line" in
+                    enabled*=*)
+                        val="${line#*=}"
+                        val="${val//[[:space:]]/}"
+                        [[ "$val" == "true" || "$val" == "false" ]] && fast_dock_raw="$val"
+                        ;;
+                    pinned*=*)
+                        val="${line#*=}"
+                        val="${val#"${val%%[![:space:]]*}"}"
+                        val="${val%"${val##*[![:space:]]}"}"
+                        [[ "$val" == \[*\] ]] && fast_dock_pinned="$val"
+                        ;;
+                esac
+                ;;
+            nightlight)
+                case "$line" in
+                    force*=*)
+                        val="${line#*=}"
+                        val="${val//[[:space:]]/}"
+                        [[ "$val" == "true" || "$val" == "false" ]] && fast_nightlight_force="$val"
+                        ;;
+                esac
+                ;;
+            theme)
+                case "$line" in
+                    mode*=*\"*\"*)
+                        val="${line#*\"}"
+                        fast_theme_mode="${val%%\"*}"
+                        ;;
+                    source*=*\"*\"*)
+                        val="${line#*\"}"
+                        fast_theme_src="${val%%\"*}"
+                        ;;
+                    wallpaper_scheme*=*\"*\"*)
+                        val="${line#*\"}"
+                        fast_theme_wp="${val%%\"*}"
+                        ;;
+                    builtin*=*\"*\"*)
+                        val="${line#*\"}"
+                        fast_theme_builtin="${val%%\"*}"
+                        ;;
+                    community_palette*=*\"*\"*)
+                        val="${line#*\"}"
+                        fast_theme_community="${val%%\"*}"
+                        ;;
+                    custom_scheme*=*\"*\"*)
+                        val="${line#*\"}"
+                        fast_theme_custom="${val%%\"*}"
+                        ;;
+                esac
+                ;;
+        esac
+    done
 }
 
 read_noctalia_settings_fast() {
     fast_dock_raw=""
+    fast_dock_pinned=""
+    fast_nightlight_force="false"
     fast_theme_mode=""
     fast_theme_src=""
     fast_theme_wp=""
@@ -448,7 +494,11 @@ switch_bluetooth_device() {
 
 switch_color_scheme() {
     local current cur_src cur_name menu="" item src name mark choice target
-    current="$(noctalia msg color-scheme-get 2>/dev/null || echo "wallpaper m3-tonal-spot")"
+    read_noctalia_settings_fast
+    current="$fast_scheme_raw"
+    if [[ -z "$current" ]]; then
+        current="$(noctalia msg color-scheme-get 2>/dev/null || echo "wallpaper m3-tonal-spot")"
+    fi
     cur_src="${current%% *}"
     cur_name="${current#* }"
 
@@ -988,16 +1038,27 @@ dock_desktop_apps() {
 }
 
 manage_dock() {
-    local dock_tmp
-    dock_tmp="$(mktemp -d "${runtime_dir}/quick-hub-dock.XXXXXX")"
-    cleanup_paths+=("$dock_tmp")
+    local dock_tmp=""
     while true; do
         local dock_raw="" pinned_raw="" dock_enabled="false" dock_state="off"
-        noctalia msg config-get dock.enabled > "$dock_tmp/enabled" 2>/dev/null &
-        noctalia msg config-get dock.pinned > "$dock_tmp/pinned" 2>/dev/null &
-        wait
-        read_trimmed "$dock_tmp/enabled"; dock_raw="${REPLY:-false}"
-        read_all "$dock_tmp/pinned"; pinned_raw="${REPLY:-[]}"
+        read_noctalia_settings_fast
+        dock_raw="$fast_dock_raw"
+        pinned_raw="$fast_dock_pinned"
+        if [[ -z "$dock_raw" || -z "$pinned_raw" ]]; then
+            if [[ -z "$dock_tmp" ]]; then
+                dock_tmp="$(mktemp -d "${runtime_dir}/quick-hub-dock.XXXXXX")"
+                cleanup_paths+=("$dock_tmp")
+            fi
+            [[ -z "$dock_raw" ]] && noctalia msg config-get dock.enabled > "$dock_tmp/enabled" 2>/dev/null &
+            [[ -z "$pinned_raw" ]] && noctalia msg config-get dock.pinned > "$dock_tmp/pinned" 2>/dev/null &
+            wait
+            if [[ -z "$dock_raw" ]]; then
+                read_trimmed "$dock_tmp/enabled"; dock_raw="${REPLY:-false}"
+            fi
+            if [[ -z "$pinned_raw" ]]; then
+                read_all "$dock_tmp/pinned"; pinned_raw="${REPLY:-[]}"
+            fi
+        fi
         if [[ "$dock_raw" == "true" ]]; then
             dock_enabled="true"
             dock_state="on"
@@ -1596,8 +1657,15 @@ case "${1:-}" in
         ;;
 esac
 
-tmp_dir="$(mktemp -d "${runtime_dir}/quick-hub.XXXXXX")"
-cleanup_paths+=("$tmp_dir")
+tmp_dir=""
+has_bg_jobs=0
+ensure_tmp_dir() {
+    if [[ -z "$tmp_dir" ]]; then
+        tmp_dir="$(mktemp -d "${runtime_dir}/quick-hub.XXXXXX")"
+        cleanup_paths+=("$tmp_dir")
+    fi
+    has_bg_jobs=1
+}
 
 cached_status_file="$runtime_dir/tonal-status-payload"
 power_profile=""
@@ -1639,38 +1707,60 @@ preset_count="$REPLY"
 theme_mode="$fast_theme_mode"
 scheme_raw="$fast_scheme_raw"
 dock_raw="$fast_dock_raw"
+nightlight_raw="$fast_nightlight_force"
 wifi_status="$rfkill_wifi"
 bt_status="$rfkill_bt"
 
-# Only probe fields missing from local caches/sysfs, plus runtime-only shell state, in parallel.
+# Only probe fields missing from local caches/sysfs in parallel (zero temp dirs / noctalia msg on warm path).
 if [[ -z "$power_profile" ]]; then
+    ensure_tmp_dir
     { get_power_profile; printf '%s' "${REPLY:-unknown}" > "$tmp_dir/power"; } &
 fi
 if [[ -z "$edp_hz" ]]; then
+    ensure_tmp_dir
     edp_refresh_label > "$tmp_dir/edp_hz" &
 fi
 if [[ -z "$dnd_status" ]]; then
+    ensure_tmp_dir
     noctalia msg notification-dnd-status > "$tmp_dir/dnd" 2>/dev/null &
 fi
 if [[ -z "$theme_mode" ]]; then
+    ensure_tmp_dir
     noctalia msg theme-mode-get > "$tmp_dir/theme" 2>/dev/null &
 fi
 if [[ -z "$wifi_status" ]]; then
+    ensure_tmp_dir
     noctalia msg wifi-status > "$tmp_dir/wifi" 2>/dev/null &
 fi
 if [[ -z "$bt_status" ]]; then
+    ensure_tmp_dir
     noctalia msg bluetooth-status > "$tmp_dir/bt" 2>/dev/null &
 fi
 if [[ -z "$scheme_raw" ]]; then
+    ensure_tmp_dir
     noctalia msg color-scheme-get > "$tmp_dir/scheme" 2>/dev/null &
 fi
 if [[ -z "$dock_raw" ]]; then
+    ensure_tmp_dir
     noctalia msg config-get dock.enabled > "$tmp_dir/dock" 2>/dev/null &
 fi
 
-noctalia msg config-get nightlight.force > "$tmp_dir/nightlight" 2>/dev/null &
-noctalia msg status > "$tmp_dir/status" 2>/dev/null &
-wait
+# Detect top bar visibility via fast hyprctl layers (~9ms) instead of noctalia msg status (~113ms).
+bar_visible="true"
+focus_status="off"
+focus_icon="$ICO_EYE"
+if command -v hyprctl >/dev/null 2>&1; then
+    layers_out="$(hyprctl layers 2>/dev/null || true)"
+    if [[ -n "$layers_out" && "$layers_out" != *"namespace: noctalia-bar-default"* ]]; then
+        bar_visible="false"
+        focus_status="on"
+        focus_icon="$ICO_EYE_OFF"
+    fi
+fi
+
+if (( has_bg_jobs == 1 )); then
+    wait
+fi
 
 if [[ -z "$power_profile" ]]; then
     read_trimmed "$tmp_dir/power"
@@ -1706,9 +1796,6 @@ if [[ -z "$dock_raw" ]]; then
     dock_raw="${REPLY:-false}"
 fi
 
-read_trimmed "$tmp_dir/nightlight"; nightlight_raw="${REPLY:-false}"
-read_all "$tmp_dir/status";         status_raw="${REPLY:-{\"barVisible\":true\}}"
-
 dock_enabled="false"
 dock_status="off"
 if [[ "$dock_raw" == "true" ]]; then
@@ -1717,15 +1804,6 @@ if [[ "$dock_raw" == "true" ]]; then
 fi
 
 load_look_preset
-
-bar_visible="true"
-focus_status="off"
-focus_icon="$ICO_EYE"
-if [[ "$status_raw" == *'"barVisible": false'* || "$status_raw" == *'"barVisible":false'* ]]; then
-    bar_visible="false"
-    focus_status="on"
-    focus_icon="$ICO_EYE_OFF"
-fi
 
 nightlight_status="off"
 [[ "$nightlight_raw" == "true" ]] && nightlight_status="on"

@@ -215,7 +215,11 @@ local function addNotification(id, msg)
 end
 
 local function onLine(line)
-  if string.sub(line, 1, 1) ~= " " then
+  if string.byte(line, 1) == 32 then
+    if current == nil then
+      return
+    end
+  else
     current = nil
     if string.sub(line, 1, 17) == "method call time=" then
       if string.find(line, "member=Notify", 1, true) then
@@ -239,10 +243,6 @@ local function onLine(line)
     elseif string.sub(line, 1, 12) == "signal time=" and string.find(line, "member=NotificationClosed", 1, true) then
       current = { type = "closed", values = {} }
     end
-    return
-  end
-
-  if current == nil then
     return
   end
 
@@ -341,6 +341,6 @@ end
 
 publish()
 noctalia.runStream(
-  "dbus-monitor --session \"interface='org.freedesktop.Notifications'\" \"type='method_return',sender='org.freedesktop.Notifications'\"",
+  "dbus-monitor --session \"type='method_call',interface='org.freedesktop.Notifications',member='Notify'\" \"type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'\" \"type='method_return',sender='org.freedesktop.Notifications'\"",
   onLine
 )

@@ -74,6 +74,29 @@ hl.window_rule({
     },
 })
 
+-- Opt-in window blur: keep 2-pass Acrylic blur on terminals and translucent GTK/Qt/Noctalia glass surfaces;
+-- skip invisible under-window blur on all other opaque ARGB apps (e.g. antigravity-app, Electron, games, XWayland)
+-- without altering their borders, shadows, or outer rim glow.
+local blurGlassClasses = table.concat({
+    "kitty", "foot", "footclient", "ghostty", "com\\.mitchellh\\.ghostty",
+    "[Kk]onsole", "[Aa]lacritty", "gnome-terminal.*", "org\\.gnome\\.Terminal",
+    "org\\.gnome\\.Console", "xfce[0-9]?-terminal", "wezterm.*", "org\\.wezfurlong\\.wezterm",
+    "org\\.kde\\..*", "org\\.gnome\\..*",
+    "kvantummanager", "qt[56]ct", "nwg-look",
+    "org\\.pulseaudio\\.pavucontrol", "com\\.saivert\\.pwvucontrol",
+    "blueman-.*", "nm-connection-editor", "nm-applet",
+    "[Xx]dg-desktop-portal-gtk", "org\\.freedesktop\\.impl\\.portal\\.desktop\\.gtk",
+    "(dev\\.)?noctalia\\.Noctalia(\\.Settings)?",
+    ".*satty.*", "com\\.gabm\\.satty",
+    "hyprland-share-picker", "polkit-gnome-authentication-agent-1",
+}, "|")
+
+hl.window_rule({
+    name    = "opaque-apps-no-blur",
+    match   = { class = "negative:^(" .. blurGlassClasses .. ")$" },
+    no_blur = true,
+})
+
 -- Opacity Overrides
 local terminals = "^(kitty|foot|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)$"
 

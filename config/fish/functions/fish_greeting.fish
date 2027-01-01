@@ -1,3 +1,3 @@
 function fish_greeting
-    type -q fastfetch && fastfetch
+    command -q fastfetch; and fastfetch
 end

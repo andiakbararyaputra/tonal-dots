@@ -312,15 +312,22 @@ function M.enter(manual, notify)
     set_glass_bypass(true)
     apply_eco_animations()
 
-    local notify_cmd = notify and "noctalia msg osd-show leaf 'Eco Mode: On'; " or ""
+    local known_lowhz = ""
+    if monitor_cmd ~= "" and eco_mode then
+        local target_hz = tonumber(eco_mode:match("@([%d%.]+)$"))
+        if target_hz and target_hz < LOW_HZ_LIMIT then
+            known_lowhz = "TONAL_KNOWN_LOWHZ=1 "
+        end
+    end
+    local notify_cmd = notify and "noctalia msg osd-show leaf 'Eco Mode: On' & " or ""
     hl.exec_cmd(string.format(
         "sh -c %s >/dev/null 2>&1",
         sh_quote(
             monitor_cmd ..
-            "noctalia msg desktop-widgets-hide; " ..
-            sh_quote(STATUS_HOOK) .. "; " ..
+            "noctalia msg desktop-widgets-hide & " ..
             notify_cmd ..
-            ":"
+            known_lowhz .. sh_quote(STATUS_HOOK) .. " & " ..
+            "wait"
         )
     ))
 end
@@ -361,14 +368,15 @@ function M.leave(notify)
     apply_default_animations()
 
     local in_gaming = is_gamemode_busy()
-    local notify_cmd = notify and "noctalia msg osd-show leaf 'Eco Mode: Off'; " or ""
+    local known_lowhz = (monitor_cmd ~= "") and "TONAL_KNOWN_LOWHZ=0 " or ""
+    local notify_cmd = notify and "noctalia msg osd-show leaf 'Eco Mode: Off' & " or ""
     hl.exec_cmd(string.format(
         "sh -c %s >/dev/null 2>&1",
         sh_quote(
             monitor_cmd ..
-            sh_quote(STATUS_HOOK) .. "; " ..
             notify_cmd ..
-            ":"
+            known_lowhz .. sh_quote(STATUS_HOOK) .. " & " ..
+            "wait"
         )
     ))
 

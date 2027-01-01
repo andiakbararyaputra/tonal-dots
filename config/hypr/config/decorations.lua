@@ -1,39 +1,13 @@
--- Look and feel configuration (Liquid Crystal fallback defaults + tonal glass groupbar)
+-- Static baseline decoration & groupbar geometry.
+-- Dynamic preset/palette keys (gaps, border_size, col, groupbar blur/colors, rounding,
+-- dim_inactive/strength, blur, glow, shadow) are applied once by config/glass.lua.
 
 hl.config({
     general = {
-        gaps_in = 5,
-        gaps_out = 11,
-        border_size = 2,
         extend_border_grab_area = 10,
         resize_on_border = true,
-        col = {
-            active_border = {
-                colors = {
-                    "rgba(ffffffd9)",
-                    "rgba(94cdf6c4)",
-                    "rgba(b7c9d859)",
-                    "rgba(ffffff7a)",
-                },
-                angle = 45,
-            },
-            inactive_border = {
-                colors = {
-                    "rgba(ffffff2e)",
-                    "rgba(10141773)",
-                    "rgba(ffffff17)",
-                },
-                angle = 45,
-            },
-        },
     },
     group = {
-        col = {
-            border_active = "rgba(94cdf6a6)",
-            border_inactive = "rgba(8a949e47)",
-            border_locked_active = "rgba(ffb4abb8)",
-            border_locked_inactive = "rgba(8a949e38)",
-        },
         groupbar = {
             enabled = true,
             font_family = "Adwaita Sans",
@@ -56,43 +30,12 @@ hl.config({
             gradient_round_only_edges = false,
             text_offset = 0,
             text_padding = 12,
-            blur = true,
-            text_color = "rgba(dfe3e8f2)",
-            text_color_inactive = "rgba(dfe3e8a6)",
-            text_color_locked_active = "rgba(690005f2)",
-            text_color_locked_inactive = "rgba(dfe3e88f)",
-            col = {
-                active = "rgba(384e62cc)",
-                inactive = "rgba(181d2266)",
-                locked_active = "rgba(ffb4abd9)",
-                locked_inactive = "rgba(181d2252)",
-            },
         },
     },
     decoration = {
-        dim_inactive = true,
-        dim_strength = 0.07,
         dim_special = 0.3,
-        rounding = 22,
-        rounding_power = 3.0,
         active_opacity = 1.0,
         inactive_opacity = 1.0,
         fullscreen_opacity = 1,
-        shadow = {
-            enabled = true,
-            range = 18,
-            render_power = 3,
-            offset = { 0, 5 },
-            color = "rgba(0000004f)",
-            color_inactive = "rgba(00000029)",
-        },
-        blur = {
-            size = 8,
-            passes = 2,
-            xray = true,
-            special = false,
-            popups = true,
-            popups_ignorealpha = 0.15,
-        },
     },
 })

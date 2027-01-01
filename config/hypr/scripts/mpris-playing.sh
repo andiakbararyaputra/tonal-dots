@@ -72,14 +72,12 @@ merge() {
 }
 
 push_media() {
-    local media="${1:-}" media_info="${2:-}"
+    local media="${1:-}" media_info="${2:-}" need_ipc=0
     if ((media_initialized == 0)) || [[ "$media" != "$last_media" ]]; then
         read_all "$out.media"
         if [[ ! -f "$out.media" || "$REPLY" != "$media" ]]; then
             printf '%s' "$media" >"$out.media.tmp" && mv -f "$out.media.tmp" "$out.media"
-            if ((HAS_NOCTALIA)); then
-                noctalia msg plugin andiakbar/deskclock:barswap all media "$media" >/dev/null 2>&1 || true
-            fi
+            need_ipc=1
         fi
         last_media="$media"
     fi
@@ -87,11 +85,13 @@ push_media() {
         read_all "$out.media_info"
         if [[ ! -f "$out.media_info" || "$REPLY" != "$media_info" ]]; then
             printf '%s' "$media_info" >"$out.media_info.tmp" && mv -f "$out.media_info.tmp" "$out.media_info"
-            if ((HAS_NOCTALIA)); then
-                noctalia msg plugin andiakbar/deskclock:barswap all media_info "$media_info" >/dev/null 2>&1 || true
-            fi
+            need_ipc=1
         fi
         last_media_info="$media_info"
+    fi
+    if ((need_ipc == 1 && HAS_NOCTALIA)); then
+        # Single IPC updates both deskclock.mediaInfo and deskclock.media in barswap.luau.
+        noctalia msg plugin andiakbar/deskclock:barswap all media_info "$media_info" >/dev/null 2>&1 || true
     fi
     media_initialized=1
 }
@@ -156,7 +156,7 @@ resolve_art() {
 }
 
 extract_media() {
-    local player="$1" parsed legacy="" title="" artist="" art_url="" art_path="" info="" j_title="" j_artist="" j_art=""
+    local player="$1" parsed legacy="" title="" artist="" art_url="" art_path="" info="" j_title="" j_artist="" j_art="" j_legacy=""
     EXTRACTED_MEDIA=""
     EXTRACTED_INFO=""
     ((HAS_JQ)) || return 0
@@ -186,13 +186,16 @@ extract_media() {
                 j_artist="$REPLY"
                 if json_escape_simple "$art_path"; then
                     j_art="$REPLY"
-                    info="{\"title\":\"${j_title}\",\"artist\":\"${j_artist}\",\"art\":\"${j_art}\"}"
+                    if json_escape_simple "$legacy"; then
+                        j_legacy="$REPLY"
+                        info="{\"title\":\"${j_title}\",\"artist\":\"${j_artist}\",\"art\":\"${j_art}\",\"text\":\"${j_legacy}\"}"
+                    fi
                 fi
             fi
         fi
         if [[ -z "$info" ]]; then
-            info=$(jq -cn --arg title "$title" --arg artist "$artist" --arg art "$art_path" \
-                '{title: $title, artist: $artist, art: $art}' 2>/dev/null) || info=""
+            info=$(jq -cn --arg title "$title" --arg artist "$artist" --arg art "$art_path" --arg text "$legacy" \
+                '{title: $title, artist: $artist, art: $art, text: $text}' 2>/dev/null) || info=""
         fi
     fi
     EXTRACTED_MEDIA="$legacy"
@@ -358,8 +361,14 @@ mpris_next_retry=0
 
 cleanup_main() {
     trap - TERM INT HUP EXIT
-    [[ -n "$audio_pid" ]] && kill "$audio_pid" 2>/dev/null || true
-    [[ -n "$mpris_pid" ]] && kill "$mpris_pid" 2>/dev/null || true
+    if [[ -n "$audio_pid" ]]; then
+        pkill -P "$audio_pid" 2>/dev/null || true
+        kill "$audio_pid" 2>/dev/null || true
+    fi
+    if [[ -n "$mpris_pid" ]]; then
+        pkill -P "$mpris_pid" 2>/dev/null || true
+        kill "$mpris_pid" 2>/dev/null || true
+    fi
     exec 7>&- 2>/dev/null || true
     rm -f "$fifo"
     [[ -n "$audio_pid" ]] && wait "$audio_pid" 2>/dev/null || true
@@ -372,34 +381,34 @@ trap cleanup_main TERM INT HUP EXIT
 rm -f "$fifo" && mkfifo -m 600 "$fifo"
 exec 7<>"$fifo"
 
-# Players without MPRIS (Nuvio, plain mpv) still cork their audio stream when paused
+# Players without MPRIS (Nuvio, plain mpv) still cork their audio stream when paused.
+# Each watcher runs inside a tiny subshell that emits an EOF sentinel on exit so the
+# main loop blocks indefinitely with ZERO periodic idle wakeups and instant crash detection.
 start_audio_child() {
     ((HAS_PACTL && HAS_JQ)) || return 0
-    pactl subscribe </dev/null >&7 7>&- 9>&- 2>/dev/null &
+    (
+        exec 9>&-
+        pactl subscribe </dev/null 2>/dev/null || true
+        printf '__TONAL_EOF_AUDIO__\n'
+    ) >&7 7>&- &
     audio_pid=$!
     audio_last_start=$SECONDS
+    audio_next_retry=0
 }
 
 start_mpris_child() {
     ((HAS_BUSCTL)) || return 0
-    busctl --user monitor --json=short \
-        --match "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2',arg0='org.mpris.MediaPlayer2.Player'" \
-        --match "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'" \
-        </dev/null >&7 7>&- 9>&- 2>/dev/null &
+    (
+        exec 9>&-
+        busctl --user monitor --json=short \
+            --match "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2',arg0='org.mpris.MediaPlayer2.Player'" \
+            --match "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'" \
+            </dev/null 2>/dev/null || true
+        printf '__TONAL_EOF_MPRIS__\n'
+    ) >&7 7>&- &
     mpris_pid=$!
     mpris_last_start=$SECONDS
-}
-
-is_child_alive() {
-    local pid="${1:-}" stat_line=""
-    [[ -n "$pid" ]] || return 1
-    kill -0 "$pid" 2>/dev/null || return 1
-    if [[ -r "/proc/$pid/stat" ]]; then
-        IFS= read -r stat_line < "/proc/$pid/stat" 2>/dev/null || return 1
-        stat_line="${stat_line##*) }"
-        [[ "${stat_line:0:1}" != "Z" ]] || return 1
-    fi
-    return 0
+    mpris_next_retry=0
 }
 
 backoff_for() {
@@ -412,52 +421,63 @@ backoff_for() {
     esac
 }
 
-ensure_children() {
-    if ((HAS_PACTL && HAS_JQ)); then
-        if ! is_child_alive "$audio_pid"; then
-            if [[ -n "$audio_pid" ]]; then
-                wait "$audio_pid" 2>/dev/null || true
-                audio_pid=""
-                if ((SECONDS - audio_last_start < 30)); then
-                    audio_fail_count=$((audio_fail_count + 1))
-                    backoff_for "$audio_fail_count"
-                    audio_next_retry=$((SECONDS + REPLY))
-                else
-                    audio_fail_count=0
-                    audio_next_retry=0
-                fi
-            fi
-            if ((SECONDS >= audio_next_retry)); then
-                start_audio_child
-                need_audio=1
-            fi
-        fi
+handle_audio_exit() {
+    ((HAS_PACTL && HAS_JQ)) || return 0
+    if [[ -n "$audio_pid" ]]; then
+        wait "$audio_pid" 2>/dev/null || true
+        audio_pid=""
     fi
-    if ((HAS_BUSCTL)); then
-        if ! is_child_alive "$mpris_pid"; then
-            if [[ -n "$mpris_pid" ]]; then
-                wait "$mpris_pid" 2>/dev/null || true
-                mpris_pid=""
-                if ((SECONDS - mpris_last_start < 30)); then
-                    mpris_fail_count=$((mpris_fail_count + 1))
-                    backoff_for "$mpris_fail_count"
-                    mpris_next_retry=$((SECONDS + REPLY))
-                else
-                    mpris_fail_count=0
-                    mpris_next_retry=0
-                fi
-            fi
-            if ((SECONDS >= mpris_next_retry)); then
-                start_mpris_child
-                need_mpris=1
-            fi
-        fi
+    if ((SECONDS - audio_last_start < 30)); then
+        audio_fail_count=$((audio_fail_count + 1))
+        backoff_for "$audio_fail_count"
+        audio_next_retry=$((SECONDS + REPLY))
+    else
+        audio_fail_count=0
+        audio_next_retry=0
+        start_audio_child
+        need_audio=1
     fi
-    last_health_check=$SECONDS
+}
+
+handle_mpris_exit() {
+    ((HAS_BUSCTL)) || return 0
+    if [[ -n "$mpris_pid" ]]; then
+        wait "$mpris_pid" 2>/dev/null || true
+        mpris_pid=""
+    fi
+    if ((SECONDS - mpris_last_start < 30)); then
+        mpris_fail_count=$((mpris_fail_count + 1))
+        backoff_for "$mpris_fail_count"
+        mpris_next_retry=$((SECONDS + REPLY))
+    else
+        mpris_fail_count=0
+        mpris_next_retry=0
+        start_mpris_child
+        need_mpris=1
+    fi
+}
+
+maybe_retry_children() {
+    if ((HAS_PACTL && HAS_JQ)) && [[ -z "$audio_pid" ]] && ((audio_next_retry > 0 && SECONDS >= audio_next_retry)); then
+        start_audio_child
+        need_audio=1
+    fi
+    if ((HAS_BUSCTL)) && [[ -z "$mpris_pid" ]] && ((mpris_next_retry > 0 && SECONDS >= mpris_next_retry)); then
+        start_mpris_child
+        need_mpris=1
+    fi
 }
 
 classify_line() {
     local l="$1"
+    if [[ "$l" == "__TONAL_EOF_AUDIO__" ]]; then
+        audio_exited=1
+        return 0
+    fi
+    if [[ "$l" == "__TONAL_EOF_MPRIS__" ]]; then
+        mpris_exited=1
+        return 0
+    fi
     if [[ $l == *"Event 'new' on sink-input"* || $l == *"Event 'remove' on sink-input"* || $l == *"Event 'change' on sink-input"* ]]; then
         need_audio=1
     fi
@@ -474,15 +494,44 @@ merge
 
 start_audio_child
 start_mpris_child
-last_health_check=$SECONDS
 
 while true; do
     need_audio=0
     need_mpris=0
+    audio_exited=0
+    mpris_exited=0
     changed=0
-    if IFS= read -r -t 15 -u 7 line; then
+
+    retry_wait=0
+    if ((audio_next_retry > 0)); then
+        rem=$((audio_next_retry - SECONDS))
+        ((rem < 1)) && rem=1
+        retry_wait=$rem
+    fi
+    if ((mpris_next_retry > 0)); then
+        rem=$((mpris_next_retry - SECONDS))
+        ((rem < 1)) && rem=1
+        if ((retry_wait == 0 || rem < retry_wait)); then
+            retry_wait=$rem
+        fi
+    fi
+
+    got_line=0
+    if ((retry_wait > 0)); then
+        if IFS= read -r -t "$retry_wait" -u 7 line; then
+            got_line=1
+        fi
+    else
+        if IFS= read -r -u 7 line; then
+            got_line=1
+        else
+            break
+        fi
+    fi
+
+    if ((got_line)); then
         classify_line "$line"
-        if ((need_audio || need_mpris)); then
+        if ((need_audio || need_mpris || audio_exited || mpris_exited)); then
             # Coalesce bursts of events into one scan
             burst=0
             while ((burst < 64)) && IFS= read -r -t 0.2 -u 7 extra; do
@@ -490,12 +539,11 @@ while true; do
                 burst=$((burst + 1))
             done
         fi
-        if ((SECONDS - last_health_check >= 15)); then
-            ensure_children
-        fi
-    else
-        ensure_children
     fi
+
+    ((audio_exited)) && handle_audio_exit
+    ((mpris_exited)) && handle_mpris_exit
+    maybe_retry_children
 
     if ((need_audio && HAS_PACTL && HAS_JQ)); then
         if audio_scan; then

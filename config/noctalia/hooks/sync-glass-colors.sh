@@ -31,14 +31,57 @@ if [[ -r "$hypr_palette_file" ]]; then
     hypr_palette_text="$REPLY"
 fi
 
+read_toml_theme_mode() {
+    local file="$1" line="" section="" val=""
+    local -a _lines=()
+    [[ -r "$file" ]] || return 0
+    mapfile -t _lines < "$file"
+    for line in "${_lines[@]}"; do
+        [[ -z "$line" ]] && continue
+        case "$line" in
+            '['*']'*)
+                section="${line#\[}"
+                section="${section%%\]*}"
+                continue
+                ;;
+            *'['*']'*)
+                line="${line#"${line%%[![:space:]]*}"}"
+                if [[ "${line:0:1}" == "[" ]]; then
+                    section="${line#\[}"
+                    section="${section%%\]*}"
+                    continue
+                fi
+                ;;
+        esac
+        if [[ "$section" == "theme" ]]; then
+            case "$line" in
+                mode*=*\"*\"*)
+                    val="${line#*\"}"
+                    toml_mode="${val%%\"*}"
+                    toml_mode="${toml_mode,,}"
+                    return 0
+                    ;;
+            esac
+        fi
+    done
+}
+
 detect_mode() {
-    mode=""
-    if command -v noctalia >/dev/null 2>&1; then
-        mode="$(noctalia msg theme-mode-get 2>/dev/null || true)"
-        mode="${mode//[[:space:]]/}"
-        mode="${mode,,}"
-    fi
+    mode="${NOCTALIA_THEME_MODE:-}"
+    mode="${mode//[[:space:]]/}"
+    mode="${mode,,}"
     if [[ "$mode" == "dark" || "$mode" == "light" ]]; then
+        return 0
+    fi
+
+    # Check settings.toml first since it overrides config.toml and is much smaller.
+    local toml_mode=""
+    read_toml_theme_mode "$state_dir/settings.toml"
+    if [[ -z "$toml_mode" ]]; then
+        read_toml_theme_mode "$config_home/noctalia/config.toml"
+    fi
+    if [[ "$toml_mode" == "dark" || "$toml_mode" == "light" ]]; then
+        mode="$toml_mode"
         return 0
     fi
 
@@ -60,6 +103,15 @@ detect_mode() {
             else
                 mode="dark"
             fi
+            return 0
+        fi
+    fi
+
+    if command -v noctalia >/dev/null 2>&1; then
+        mode="$(noctalia msg theme-mode-get 2>/dev/null || true)"
+        mode="${mode//[[:space:]]/}"
+        mode="${mode,,}"
+        if [[ "$mode" == "dark" || "$mode" == "light" ]]; then
             return 0
         fi
     fi

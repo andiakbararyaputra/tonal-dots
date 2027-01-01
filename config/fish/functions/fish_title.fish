@@ -8,7 +8,9 @@ function fish_title --argument-names last_command
             set folder (string replace -- "$HOME" '~' "$folder")
         end
     end
-    set folder (string replace -ra '[[:cntrl:]]' '' -- $folder)
+    if string match -rq '[[:cntrl:]]' -- "$folder"
+        set folder (string replace -ra '[[:cntrl:]]' '' -- "$folder")
+    end
     set -l current (status current-command)
     if test -n "$last_command"
         echo "$folder: $last_command - $current"

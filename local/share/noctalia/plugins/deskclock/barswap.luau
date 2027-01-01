@@ -11,24 +11,28 @@ local lastCoveredRaw = nil
 
 local function decodeMediaInfo(raw)
   if type(raw) ~= "string" then
-    return nil, ""
+    return nil, "", ""
   end
   local trimmed = noctalia.string.trim(raw)
   if trimmed == "" then
-    return nil, ""
+    return nil, "", ""
   end
   local ok, decoded = pcall(noctalia.json.decode, trimmed)
   if not ok or type(decoded) ~= "table" then
-    return nil, ""
+    return nil, "", ""
   end
   local title = type(decoded.title) == "string" and noctalia.string.trim(decoded.title) or ""
   if title == "" then
-    return nil, ""
+    return nil, "", ""
   end
   local artist = type(decoded.artist) == "string" and noctalia.string.trim(decoded.artist) or ""
   local art = type(decoded.art) == "string" and noctalia.string.trim(decoded.art) or ""
+  local text = type(decoded.text) == "string" and noctalia.string.trim(decoded.text) or ""
+  if text == "" then
+    text = artist ~= "" and (title .. " · " .. artist) or title
+  end
   local sig = title .. "\0" .. artist .. "\0" .. art
-  return { title = title, artist = artist, art = art }, sig
+  return { title = title, artist = artist, art = art }, sig, text
 end
 
 local function applyMediaInfo(raw)
@@ -36,10 +40,14 @@ local function applyMediaInfo(raw)
     return
   end
   lastMediaInfoRaw = raw
-  local nextInfo, nextSig = decodeMediaInfo(raw)
+  local nextInfo, nextSig, nextText = decodeMediaInfo(raw)
   if nextSig ~= mediaInfoSig then
     mediaInfoSig = nextSig
     noctalia.state.set("deskclock.mediaInfo", nextInfo)
+  end
+  if nextText ~= mediaText then
+    mediaText = nextText
+    noctalia.state.set("deskclock.media", nextText)
   end
 end
 
@@ -143,7 +151,7 @@ end
 noctalia.runAsync({
   "sh",
   "-c",
-  'd="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; [ -r "$d/hypr-pip-playing.media" ] && while IFS= read -r l || [ -n "$l" ]; do printf "%s\\n" "$l"; done < "$d/hypr-pip-playing.media"; printf "\\036\\n"; [ -r "$d/hypr-pip-playing.media_info" ] && while IFS= read -r l || [ -n "$l" ]; do printf "%s\\n" "$l"; done < "$d/hypr-pip-playing.media_info"; true',
+  'd="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; [ -r "$d/hypr-pip-playing.media" ] && cat "$d/hypr-pip-playing.media"; printf "\\036"; [ -r "$d/hypr-pip-playing.media_info" ] && cat "$d/hypr-pip-playing.media_info"; true',
 }, function(res)
   local stdout = res and res.stdout or ""
   local sep = string.find(stdout, "\030", 1, true)
