@@ -1,0 +1,1019 @@
+#!/usr/bin/env bash
+# Standalone zero-daemon CLI for tonal-dots desktop workflows and status.
+set -euo pipefail
+
+runtime_dir="${XDG_RUNTIME_DIR:-/tmp}"
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
+
+script_real="$(readlink -f "${BASH_SOURCE[0]}")"
+repo_root="$(cd "$(dirname "$script_real")/../.." && pwd)"
+
+if [[ -d "$config_home/hypr/scripts" ]]; then
+    scripts_dir="$config_home/hypr/scripts"
+else
+    scripts_dir="$repo_root/config/hypr/scripts"
+fi
+
+if [[ -d "$config_home/noctalia/hooks" ]]; then
+    hooks_dir="$config_home/noctalia/hooks"
+else
+    hooks_dir="$repo_root/config/noctalia/hooks"
+fi
+
+look_preset_file="$state_home/noctalia/look-preset"
+presets_file="$state_home/noctalia/workspace-presets.json"
+snippets_file="$state_home/noctalia/pinned-snippets.json"
+pomo_file="$runtime_dir/tonal-pomo-status"
+rec_state_file="$runtime_dir/tonal-recording.state"
+status_payload_file="$runtime_dir/tonal-status-payload"
+eco_file="$runtime_dir/tonal-eco-active"
+gamemode_file="$runtime_dir/tonal-gamemode-active"
+caffeine_file="$runtime_dir/tonal-caffeine-active"
+
+# Clean ANSI styling when writing to a TTY; completely plain when piped.
+if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-}" != "dumb" ]]; then
+    C_RESET=$'\033[0m'
+    C_BOLD=$'\033[1m'
+    C_DIM=$'\033[2m'
+    C_RED=$'\033[31m'
+    C_GREEN=$'\033[32m'
+    C_YELLOW=$'\033[33m'
+    C_BLUE=$'\033[34m'
+    C_MAGENTA=$'\033[35m'
+    C_CYAN=$'\033[36m'
+else
+    C_RESET=""
+    C_BOLD=""
+    C_DIM=""
+    C_RED=""
+    C_GREEN=""
+    C_YELLOW=""
+    C_BLUE=""
+    C_MAGENTA=""
+    C_CYAN=""
+fi
+
+die() {
+    printf '%serror:%s %s\n' "$C_RED" "$C_RESET" "$*" >&2
+    exit 1
+}
+
+need_cmd() {
+    command -v "$1" >/dev/null 2>&1 || die "missing required command: $1"
+}
+
+read_trimmed() {
+    REPLY=""
+    if [[ -r "$1" ]]; then
+        IFS= read -r -d '' REPLY < "$1" || true
+        REPLY="${REPLY#"${REPLY%%[![:space:]]*}"}"
+        REPLY="${REPLY%"${REPLY##*[![:space:]]}"}"
+    fi
+}
+
+lua_escape() {
+    local s="$1"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    s="${s//$'\n'/ }"
+    s="${s//$'\r'/}"
+    REPLY="$s"
+}
+
+resolve_docs_dir() {
+    local user_dirs="$config_home/user-dirs.dirs"
+    local line="" val=""
+    if [[ -r "$user_dirs" ]]; then
+        while IFS= read -r line; do
+            case "$line" in
+                XDG_DOCUMENTS_DIR=*)
+                    val="${line#XDG_DOCUMENTS_DIR=}"
+                    val="${val%\"}"
+                    val="${val#\"}"
+                    val="${val%\'}"
+                    val="${val#\'}"
+                    val="${val//\$HOME/$HOME}"
+                    if [[ -n "$val" ]]; then
+                        REPLY="$val"
+                        return 0
+                    fi
+                    ;;
+            esac
+        done < "$user_dirs"
+    fi
+    if [[ -d "$HOME/Dokumen" ]]; then
+        REPLY="$HOME/Dokumen"
+    else
+        REPLY="$HOME/Documents"
+    fi
+}
+
+resolve_docs_dir
+docs_dir="$REPLY"
+notes_file="$docs_dir/Notes/scratch.md"
+
+ensure_notes_file() {
+    if [[ ! -f "$notes_file" ]]; then
+        mkdir -p "${notes_file%/*}"
+        printf '# Scratch Notes\n\n' > "$notes_file"
+    fi
+}
+
+sync_status() {
+    if [[ -x "$hooks_dir/sync-status.sh" ]]; then
+        "$hooks_dir/sync-status.sh" >/dev/null 2>&1 || true
+    fi
+}
+
+get_power_profile() {
+    local out=""
+    REPLY=""
+    if command -v busctl >/dev/null 2>&1; then
+        out="$(busctl get-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles ActiveProfile 2>/dev/null || true)"
+        if [[ "$out" =~ ^s[[:space:]]+\"([^\"]+)\" ]]; then
+            REPLY="${BASH_REMATCH[1]}"
+            return 0
+        fi
+        out="$(busctl get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile 2>/dev/null || true)"
+        if [[ "$out" =~ ^s[[:space:]]+\"([^\"]+)\" ]]; then
+            REPLY="${BASH_REMATCH[1]}"
+            return 0
+        fi
+    fi
+    if command -v powerprofilesctl >/dev/null 2>&1; then
+        out="$(powerprofilesctl get 2>/dev/null || true)"
+        out="${out//[[:space:]]/}"
+        if [[ -n "$out" ]]; then
+            REPLY="$out"
+            return 0
+        fi
+    fi
+    if [[ -r "$status_payload_file" ]]; then
+        local payload=""
+        IFS= read -r payload < "$status_payload_file" || true
+        if [[ "$payload" =~ power=([^,[:space:]]+) ]]; then
+            REPLY="${BASH_REMATCH[1]}"
+            return 0
+        fi
+    fi
+    REPLY="unknown"
+}
+
+format_mmss() {
+    local total="$1"
+    (( total < 0 )) && total=0
+    local mins=$(( total / 60 ))
+    local secs=$(( total % 60 ))
+    printf -v REPLY '%02d:%02d' "$mins" "$secs"
+}
+
+format_pomo_status() {
+    REPLY="idle"
+    [[ -r "$pomo_file" ]] || return 0
+
+    local line="" tok k v
+    IFS= read -r line < "$pomo_file" || true
+    [[ -n "$line" ]] || return 0
+
+    local active=0 paused=0 awaiting=0 phase="focus" round=1 completed=0 end_epoch=0 remaining_sec=0
+    for tok in $line; do
+        k="${tok%%=*}"
+        v="${tok#*=}"
+        case "$k" in
+            active)        [[ "$v" =~ ^[0-9]+$ ]] && active="$v" ;;
+            paused)        [[ "$v" =~ ^[0-9]+$ ]] && paused="$v" ;;
+            awaiting)      [[ "$v" =~ ^[0-9]+$ ]] && awaiting="$v" ;;
+            phase)         phase="$v" ;;
+            round)         [[ "$v" =~ ^[0-9]+$ ]] && round="$v" ;;
+            completed)     [[ "$v" =~ ^[0-9]+$ ]] && completed="$v" ;;
+            end_epoch)     [[ "$v" =~ ^[0-9]+$ ]] && end_epoch="$v" ;;
+            remaining_sec) [[ "$v" =~ ^[0-9]+$ ]] && remaining_sec="$v" ;;
+        esac
+    done
+
+    if (( active == 0 )); then
+        if (( completed > 0 )); then
+            REPLY="idle (${completed} completed)"
+        else
+            REPLY="idle"
+        fi
+        return 0
+    fi
+
+    local phase_label="Focus"
+    case "$phase" in
+        focus)       phase_label="Focus" ;;
+        short_break) phase_label="Short Break" ;;
+        long_break)  phase_label="Long Break" ;;
+        *)           phase_label="$phase" ;;
+    esac
+
+    if (( awaiting == 1 )); then
+        REPLY="ready for ${phase_label} ${round}/4 (awaiting confirm)"
+        return 0
+    fi
+
+    local rem="$remaining_sec"
+    if (( paused == 0 && end_epoch > 0 )); then
+        local now="${EPOCHSECONDS:-$(date +%s)}"
+        rem=$(( end_epoch - now ))
+        (( rem < 0 )) && rem=0
+    fi
+    format_mmss "$rem"
+    local mmss="$REPLY"
+
+    if (( paused == 1 )); then
+        REPLY="${phase_label} ${round}/4 · ${mmss} (paused)"
+    else
+        REPLY="${phase_label} ${round}/4 · ${mmss}"
+    fi
+}
+
+format_recording_status() {
+    REPLY="idle"
+    [[ -r "$rec_state_file" ]] || return 0
+
+    local pid="" start_epoch="" mp4_path=""
+    {
+        IFS= read -r pid || true
+        IFS= read -r start_epoch || true
+        IFS= read -r mp4_path || true
+    } < "$rec_state_file"
+
+    if [[ -n "$pid" && "$pid" =~ ^[0-9]+$ && -d "/proc/$pid" ]]; then
+        local elapsed=0 now="${EPOCHSECONDS:-$(date +%s)}"
+        if [[ "$start_epoch" =~ ^[0-9]+$ ]] && (( now >= start_epoch )); then
+            elapsed=$(( now - start_epoch ))
+        fi
+        format_mmss "$elapsed"
+        local mmss="$REPLY"
+        local fname="${mp4_path##*/}"
+        if [[ -n "$fname" ]]; then
+            REPLY="REC ${mmss} (${fname})"
+        else
+            REPLY="REC ${mmss}"
+        fi
+    fi
+}
+
+format_session_rss() {
+    REPLY="unavailable"
+    command -v ps >/dev/null 2>&1 && command -v awk >/dev/null 2>&1 || return 0
+
+    local ram_user="${USER:-$(id -un)}"
+    local report=""
+    report="$(ps -u "$ram_user" -o pid=,rss=,comm=,args= 2>/dev/null | awk -v self="$$" '
+    {
+        pid = $1; rss = $2; comm = $3;
+        args = "";
+        for (i = 4; i <= NF; i++) args = args (i > 4 ? " " : "") $i;
+        if (pid == self || comm == "ps" || comm == "awk") next;
+        if (comm == "Hyprland" || comm == "start-hyprland") {
+            hypr += rss; core += rss;
+        } else if (comm == "noctalia") {
+            noct += rss; core += rss;
+        } else if (comm == "Xwayland") {
+            xway += rss; core += rss;
+        } else if (comm ~ /^(xdg-desktop-por|xdg-document-po|xdg-permission-)/) {
+            portals += rss; core += rss;
+        } else if (comm ~ /^(pipewire|pipewire-pulse|wireplumber|dbus-broker|dbus-broker-laun|dbus-daemon|dbus-monitor|dconf-service|gnome-keyring-d|at-spi-bus-laun|at-spi2-registr|systemd|\(sd-pam\)|polkit|hypridle|hyprlock|hyprpaper|waitpid|limine-snapper)/ ||
+                   args ~ /(mpris-playing\.sh|pactl subscribe|busctl --user monitor|\/usr\/lib\/uwsm\/|limine-snapper-notify|wayland-session-envelope)/) {
+            other += rss; core += rss;
+        }
+    }
+    END {
+        printf "%d %d %d %d %d %d\n", core+0, hypr+0, noct+0, portals+0, xway+0, other+0;
+    }')" || report=""
+
+    local core_kb=0 hypr_kb=0 noct_kb=0 portals_kb=0 xway_kb=0 other_kb=0
+    if [[ -n "$report" ]]; then
+        read -r core_kb hypr_kb noct_kb portals_kb xway_kb other_kb <<< "$report"
+    fi
+    if (( core_kb == 0 )); then
+        REPLY="inactive"
+        return 0
+    fi
+
+    local core_mib=$(( (core_kb + 512) / 1024 ))
+    local hypr_mib=$(( (hypr_kb + 512) / 1024 ))
+    local noct_mib=$(( (noct_kb + 512) / 1024 ))
+    local portals_mib=$(( (portals_kb + 512) / 1024 ))
+    local xway_mib=$(( (xway_kb + 512) / 1024 ))
+    local other_mib=$(( (other_kb + 512) / 1024 ))
+    REPLY="${core_mib} MiB / 1228 MiB (Hyprland ${hypr_mib}M, noctalia ${noct_mib}M, portals ${portals_mib}M, Xwayland ${xway_mib}M, session ${other_mib}M)"
+}
+
+print_kv() {
+    local key="$1" val="$2" color="${3:-}"
+    if [[ -n "$color" ]]; then
+        printf '  %s%-14s%s %s%s%s\n' "$C_DIM" "$key" "$C_RESET" "$color" "$val" "$C_RESET"
+    else
+        printf '  %s%-14s%s %s\n' "$C_DIM" "$key" "$C_RESET" "$val"
+    fi
+}
+
+cmd_status() {
+    local theme="unknown"
+    if command -v noctalia >/dev/null 2>&1; then
+        theme="$(noctalia msg theme-mode-get 2>/dev/null || true)"
+        theme="${theme//[[:space:]]/}"
+        [[ -n "$theme" ]] || theme="unknown"
+    fi
+
+    read_trimmed "$look_preset_file"
+    local look="${REPLY:-crystal}"
+
+    local -a active_modes=()
+    [[ -f "$eco_file" ]] && active_modes+=("eco")
+    [[ -f "$gamemode_file" ]] && active_modes+=("game")
+    [[ -f "$caffeine_file" ]] && active_modes+=("caffeine")
+
+    local dnd="off"
+    if command -v noctalia >/dev/null 2>&1; then
+        dnd="$(noctalia msg notification-dnd-status 2>/dev/null || true)"
+        dnd="${dnd//[[:space:]]/}"
+    elif [[ -r "$status_payload_file" ]]; then
+        local payload=""
+        IFS= read -r payload < "$status_payload_file" || true
+        [[ "$payload" == *"dnd=1"* ]] && dnd="on"
+    fi
+    [[ "$dnd" == "on" ]] && active_modes+=("dnd")
+
+    local modes_str="none"
+    local modes_color="$C_DIM"
+    if (( ${#active_modes[@]} > 0 )); then
+        local IFS=", "
+        modes_str="${active_modes[*]}"
+        modes_color="$C_YELLOW"
+    fi
+
+    get_power_profile
+    local power="$REPLY"
+
+    format_pomo_status
+    local pomo="$REPLY"
+    local pomo_color=""
+    [[ "$pomo" == idle* ]] && pomo_color="$C_DIM" || pomo_color="$C_GREEN"
+
+    format_recording_status
+    local rec="$REPLY"
+    local rec_color="$C_DIM"
+    [[ "$rec" == REC* ]] && rec_color="$C_RED"
+
+    local notes_display="${notes_file/#"$HOME"/\~}"
+    local notes_info=""
+    if [[ -r "$notes_file" ]]; then
+        local line_count=0
+        line_count="$(wc -l < "$notes_file" 2>/dev/null || echo 0)"
+        line_count="${line_count//[[:space:]]/}"
+        notes_info="${notes_display} (${line_count} lines)"
+    else
+        notes_info="${notes_display} (not created)"
+    fi
+
+    local snip_count=0
+    if [[ -s "$snippets_file" ]] && command -v jq >/dev/null 2>&1; then
+        snip_count="$(jq -r 'if type == "array" then length else 0 end' "$snippets_file" 2>/dev/null || echo 0)"
+    fi
+
+    format_session_rss
+    local rss="$REPLY"
+
+    printf '%stonal%s %sstatus%s\n' "$C_BOLD$C_CYAN" "$C_RESET" "$C_DIM" "$C_RESET"
+    print_kv "Theme" "$theme" "$C_BLUE"
+    print_kv "Look Preset" "$look" "$C_MAGENTA"
+    print_kv "Active Modes" "$modes_str" "$modes_color"
+    print_kv "Power Profile" "$power"
+    print_kv "Pomodoro" "$pomo" "$pomo_color"
+    print_kv "Recording" "$rec" "$rec_color"
+    print_kv "Quick Notes" "$notes_info"
+    print_kv "Snippets" "${snip_count} pinned"
+    print_kv "Session RSS" "$rss"
+}
+
+cmd_theme() {
+    need_cmd noctalia
+    local action="${1:-get}"
+    case "$action" in
+        dark|light)
+            noctalia msg theme-mode-set "$action"
+            ;;
+        toggle)
+            noctalia msg theme-mode-toggle
+            ;;
+        get)
+            noctalia msg theme-mode-get
+            ;;
+        *)
+            die "usage: tonal theme [dark|light|toggle|get]"
+            ;;
+    esac
+}
+
+cmd_look() {
+    local action="${1:-get}"
+    case "$action" in
+        crystal|editorial|zen|ink)
+            need_cmd hyprctl
+            hyprctl eval "require(\"config.glass\").set_preset(\"${action}\", true)" >/dev/null
+            printf '%s\n' "$action"
+            ;;
+        cycle)
+            need_cmd hyprctl
+            hyprctl eval 'require("config.glass").cycle_preset()' >/dev/null
+            read_trimmed "$look_preset_file"
+            [[ -n "$REPLY" ]] && printf '%s\n' "$REPLY"
+            ;;
+        get)
+            read_trimmed "$look_preset_file"
+            printf '%s\n' "${REPLY:-crystal}"
+            ;;
+        *)
+            die "usage: tonal look [crystal|editorial|zen|ink|cycle|get]"
+            ;;
+    esac
+}
+
+cmd_mode() {
+    local mode="${1:-}"
+    local action="${2:-toggle}"
+    [[ -n "$mode" ]] || die "usage: tonal mode <eco|game|dnd|caffeine|nightlight> [on|off|toggle]"
+
+    case "$action" in
+        on|off|toggle) ;;
+        *) die "invalid mode action '$action' (expected on, off, or toggle)" ;;
+    esac
+
+    case "$mode" in
+        eco)
+            need_cmd hyprctl
+            case "$action" in
+                on)     hyprctl eval 'require("config.ecomode").enter(true, true)' >/dev/null ;;
+                off)    hyprctl eval 'require("config.ecomode").leave(true)' >/dev/null ;;
+                toggle) hyprctl eval 'require("config.ecomode").toggle()' >/dev/null ;;
+            esac
+            ;;
+        game|gaming)
+            need_cmd hyprctl
+            case "$action" in
+                on)     hyprctl eval 'require("config.gamemode").enter(true, true)' >/dev/null ;;
+                off)    hyprctl eval 'require("config.gamemode").leave(true)' >/dev/null ;;
+                toggle) hyprctl eval 'require("config.gamemode").toggle()' >/dev/null ;;
+            esac
+            ;;
+        dnd)
+            case "$action" in
+                toggle)
+                    if [[ -x "$scripts_dir/quick-hub.sh" ]]; then
+                        "$scripts_dir/quick-hub.sh" --toggle-dnd
+                    else
+                        need_cmd noctalia
+                        noctalia msg notification-dnd-toggle >/dev/null
+                        sync_status
+                    fi
+                    ;;
+                on|off)
+                    need_cmd noctalia
+                    noctalia msg notification-dnd-set "$action" >/dev/null
+                    sync_status
+                    ;;
+            esac
+            ;;
+        caffeine)
+            case "$action" in
+                toggle)
+                    if [[ -x "$scripts_dir/quick-hub.sh" ]]; then
+                        "$scripts_dir/quick-hub.sh" --toggle-caffeine
+                    else
+                        need_cmd noctalia
+                        if [[ -f "$caffeine_file" ]]; then
+                            rm -f "$caffeine_file"
+                            noctalia msg caffeine-disable >/dev/null
+                        else
+                            printf '1\n' > "$caffeine_file"
+                            noctalia msg caffeine-enable >/dev/null
+                        fi
+                        sync_status
+                    fi
+                    ;;
+                on)
+                    need_cmd noctalia
+                    printf '1\n' > "$caffeine_file"
+                    noctalia msg caffeine-enable >/dev/null
+                    sync_status
+                    ;;
+                off)
+                    need_cmd noctalia
+                    rm -f "$caffeine_file"
+                    noctalia msg caffeine-disable >/dev/null
+                    sync_status
+                    ;;
+            esac
+            ;;
+        nightlight)
+            need_cmd noctalia
+            case "$action" in
+                toggle)
+                    noctalia msg nightlight-force-toggle >/dev/null
+                    ;;
+                on)
+                    local cur=""
+                    cur="$(noctalia msg config-get nightlight.force 2>/dev/null || true)"
+                    if [[ "${cur//[[:space:]]/}" != "true" ]]; then
+                        noctalia msg nightlight-force-toggle >/dev/null
+                    fi
+                    ;;
+                off)
+                    local cur=""
+                    cur="$(noctalia msg config-get nightlight.force 2>/dev/null || true)"
+                    if [[ "${cur//[[:space:]]/}" == "true" ]]; then
+                        noctalia msg nightlight-force-toggle >/dev/null
+                    fi
+                    ;;
+            esac
+            ;;
+        *)
+            die "unknown mode '$mode' (expected eco, game, dnd, caffeine, or nightlight)"
+            ;;
+    esac
+}
+
+cmd_pomo() {
+    local sub="${1:-status}"
+    shift || true
+    case "$sub" in
+        status)
+            format_pomo_status
+            printf '%s\n' "$REPLY"
+            ;;
+        toggle|skip|reset)
+            need_cmd noctalia
+            noctalia msg plugin andiakbar/deskclock:status all "pomo:${sub}" >/dev/null
+            ;;
+        start)
+            need_cmd noctalia
+            if (( $# > 0 )); then
+                local mins="$1"
+                [[ "$mins" =~ ^[0-9]+$ ]] && (( mins > 0 )) || die "minutes must be a positive integer: $mins"
+                noctalia msg plugin andiakbar/deskclock:status all "pomo:start:${mins}" >/dev/null
+            else
+                noctalia msg plugin andiakbar/deskclock:status all "pomo:start" >/dev/null
+            fi
+            ;;
+        *)
+            die "usage: tonal pomo [toggle|start [mins]|skip|reset|status]"
+            ;;
+    esac
+}
+
+cmd_preset() {
+    local sub="${1:-list}"
+    shift || true
+    case "$sub" in
+        list)
+            need_cmd jq
+            if [[ ! -s "$presets_file" ]]; then
+                printf 'No saved workspace presets.\n'
+                return 0
+            fi
+            local out=""
+            out="$(jq -r '
+                (.presets // {}) | to_entries |
+                sort_by(-(.value.saved_at // 0), (.key | ascii_downcase)) |
+                .[] |
+                (.value.windows // []) as $wins |
+                ($wins | length) as $n |
+                (.value.workspace_name // (.value.workspace_id | tostring) // "?") as $ws |
+                ([$wins[] | (.class // .initial_class // "") | select(. != "")] | unique | .[0:4] | join(", ")) as $apps |
+                "\(.key)\t\($n)\t\($ws)\t\($apps)"
+            ' "$presets_file" 2>/dev/null || true)"
+            if [[ -z "$out" ]]; then
+                printf 'No saved workspace presets.\n'
+                return 0
+            fi
+            local pname pcount pws papps
+            while IFS=$'\t' read -r pname pcount pws papps; do
+                [[ -n "$pname" ]] || continue
+                if [[ -n "$papps" ]]; then
+                    printf '%s%-18s%s %s%s win · WS %s%s  %s\n' \
+                        "$C_BOLD" "$pname" "$C_RESET" "$C_DIM" "$pcount" "$pws" "$C_RESET" "$papps"
+                else
+                    printf '%s%-18s%s %s%s win · WS %s%s\n' \
+                        "$C_BOLD" "$pname" "$C_RESET" "$C_DIM" "$pcount" "$pws" "$C_RESET"
+                fi
+            done <<< "$out"
+            ;;
+        load|restore)
+            local name="${*:-}"
+            [[ -n "$name" ]] || die "usage: tonal preset load <name>"
+            need_cmd hyprctl
+            lua_escape "$name"
+            hyprctl eval "require(\"config.presets\").restore(\"${REPLY}\")" >/dev/null
+            ;;
+        save)
+            local name="${*:-}"
+            [[ -n "$name" ]] || die "usage: tonal preset save <name>"
+            need_cmd hyprctl
+            lua_escape "$name"
+            hyprctl eval "require(\"config.presets\").save(\"${REPLY}\")" >/dev/null
+            ;;
+        delete|rm)
+            local name="${*:-}"
+            [[ -n "$name" ]] || die "usage: tonal preset delete <name>"
+            need_cmd hyprctl
+            lua_escape "$name"
+            hyprctl eval "require(\"config.presets\").delete(\"${REPLY}\")" >/dev/null
+            ;;
+        menu)
+            [[ -x "$scripts_dir/quick-hub.sh" ]] || die "quick-hub.sh not found in $scripts_dir"
+            exec "$scripts_dir/quick-hub.sh" --presets
+            ;;
+        *)
+            die "usage: tonal preset [list|load <name>|save <name>|delete <name>|menu]"
+            ;;
+    esac
+}
+
+render_qr_tty() {
+    need_cmd qrencode
+    local text="$1"
+    [[ -n "$text" ]] || die "no text provided for QR encoding"
+    printf '%s' "$text" | qrencode -t ansiutf8
+}
+
+cmd_qr() {
+    local sub="${1:-menu}"
+    case "$sub" in
+        scan)
+            [[ -x "$scripts_dir/qr-tool.sh" ]] || die "qr-tool.sh not found in $scripts_dir"
+            exec "$scripts_dir/qr-tool.sh" --scan
+            ;;
+        clip)
+            [[ -x "$scripts_dir/qr-tool.sh" ]] || die "qr-tool.sh not found in $scripts_dir"
+            exec "$scripts_dir/qr-tool.sh" --from-clipboard
+            ;;
+        wifi)
+            [[ -x "$scripts_dir/qr-tool.sh" ]] || die "qr-tool.sh not found in $scripts_dir"
+            exec "$scripts_dir/qr-tool.sh" --wifi
+            ;;
+        menu)
+            [[ -x "$scripts_dir/qr-tool.sh" ]] || die "qr-tool.sh not found in $scripts_dir"
+            exec "$scripts_dir/qr-tool.sh" --menu
+            ;;
+        --tty)
+            shift
+            local text=""
+            if (( $# == 0 )); then
+                if [[ ! -t 0 ]]; then
+                    IFS= read -r -d '' text || true
+                else
+                    need_cmd wl-paste
+                    text="$(wl-paste --no-newline 2>/dev/null || true)"
+                fi
+            elif (( $# == 1 )) && [[ "$1" == "clip" ]]; then
+                need_cmd wl-paste
+                text="$(wl-paste --no-newline 2>/dev/null || true)"
+            else
+                text="$*"
+            fi
+            render_qr_tty "$text"
+            ;;
+        *)
+            render_qr_tty "$*"
+            ;;
+    esac
+}
+
+cmd_ocr() {
+    [[ -x "$scripts_dir/ocr-region.sh" ]] || die "ocr-region.sh not found in $scripts_dir"
+    exec "$scripts_dir/ocr-region.sh" "$@"
+}
+
+cmd_rec() {
+    local sub="${1:-toggle}"
+    shift || true
+    case "$sub" in
+        toggle)
+            [[ -x "$scripts_dir/record-screen.sh" ]] || die "record-screen.sh not found in $scripts_dir"
+            exec "$scripts_dir/record-screen.sh" --toggle "$@"
+            ;;
+        region)
+            [[ -x "$scripts_dir/record-screen.sh" ]] || die "record-screen.sh not found in $scripts_dir"
+            exec "$scripts_dir/record-screen.sh" --region "$@"
+            ;;
+        fullscreen)
+            [[ -x "$scripts_dir/record-screen.sh" ]] || die "record-screen.sh not found in $scripts_dir"
+            exec "$scripts_dir/record-screen.sh" --fullscreen "$@"
+            ;;
+        stop)
+            [[ -x "$scripts_dir/record-screen.sh" ]] || die "record-screen.sh not found in $scripts_dir"
+            exec "$scripts_dir/record-screen.sh" --stop "$@"
+            ;;
+        status)
+            if [[ -x "$scripts_dir/record-screen.sh" ]]; then
+                exec "$scripts_dir/record-screen.sh" --status
+            else
+                format_recording_status
+                printf '%s\n' "$REPLY"
+            fi
+            ;;
+        *)
+            die "usage: tonal rec [toggle|region|fullscreen|stop|status]"
+            ;;
+    esac
+}
+
+cmd_notes() {
+    local sub="${1:-open}"
+    shift || true
+    case "$sub" in
+        open)
+            ensure_notes_file
+            if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
+                hyprctl eval 'require("config.workflows").toggle_notes()' >/dev/null
+            else
+                exec "${EDITOR:-nvim}" "$notes_file"
+            fi
+            ;;
+        edit)
+            ensure_notes_file
+            exec "${EDITOR:-nvim}" "$notes_file"
+            ;;
+        path)
+            printf '%s\n' "$notes_file"
+            ;;
+        cat)
+            if [[ -r "$notes_file" ]]; then
+                cat "$notes_file"
+            fi
+            ;;
+        add)
+            local text=""
+            if (( $# == 0 )); then
+                if [[ ! -t 0 ]]; then
+                    IFS= read -r -d '' text || true
+                else
+                    die "usage: tonal notes add <text...|->"
+                fi
+            elif (( $# == 1 )) && [[ "$1" == "-" ]]; then
+                IFS= read -r -d '' text || true
+            else
+                text="$*"
+            fi
+            text="${text%$'\n'}"
+            [[ -n "$text" ]] || die "note text cannot be empty"
+            ensure_notes_file
+            local ts=""
+            printf -v ts '%(%Y-%m-%d %H:%M)T' -1
+            printf -- '- **%s** — %s\n' "$ts" "$text" >> "$notes_file"
+            printf 'Appended to %s\n' "${notes_file/#"$HOME"/\~}"
+            ;;
+        *)
+            die "usage: tonal notes [open|edit|path|cat|add <text...|->]"
+            ;;
+    esac
+}
+
+cmd_snippet() {
+    local sub="${1:-list}"
+    shift || true
+    case "$sub" in
+        list)
+            need_cmd jq
+            if [[ ! -s "$snippets_file" ]]; then
+                printf 'No pinned snippets.\n'
+                return 0
+            fi
+            local out=""
+            out="$(jq -r '
+                if type != "array" then empty
+                else
+                    .[] |
+                    (.label // "(untitled)") as $lbl |
+                    ((.text // "") | gsub("[\r\n\t]+"; " ") | gsub("  +"; " ") | gsub("^ +| +$"; "")) as $preview |
+                    (if ($preview | length) > 72 then ($preview[0:69] + "...") else $preview end) as $short |
+                    "\($lbl)\t\($short)"
+                end
+            ' "$snippets_file" 2>/dev/null || true)"
+            if [[ -z "$out" ]]; then
+                printf 'No pinned snippets.\n'
+                return 0
+            fi
+            local lbl prev
+            while IFS=$'\t' read -r lbl prev; do
+                printf '%s%-22s%s %s%s%s\n' "$C_BOLD" "$lbl" "$C_RESET" "$C_DIM" "$prev" "$C_RESET"
+            done <<< "$out"
+            ;;
+        copy)
+            need_cmd jq
+            need_cmd wl-copy
+            [[ -s "$snippets_file" ]] || die "no pinned snippets in $snippets_file"
+
+            local query="${*:-}"
+            local chosen_id="" chosen_label=""
+
+            if [[ -n "$query" ]]; then
+                local matches=""
+                matches="$(jq -r --arg q "$query" '
+                    if type != "array" then empty
+                    else
+                        ($q | ascii_downcase) as $ql |
+                        ([ .[] | select(((.label // "") | ascii_downcase) == $ql) ]) as $exact |
+                        (if ($exact | length) > 0 then $exact
+                         else [ .[] | select((((.label // "") | ascii_downcase) | contains($ql)) or (((.text // "") | ascii_downcase) | contains($ql))) ]
+                         end) |
+                        .[] |
+                        ((.text // "") | gsub("[\r\n\t]+"; " ") | gsub("  +"; " ")) as $p |
+                        "\(.id // "")\t\(.label // "(untitled)")\t\($p[0:80])"
+                    end
+                ' "$snippets_file" 2>/dev/null || true)"
+                [[ -n "$matches" ]] || die "no pinned snippet matching '$query'"
+
+                local match_count=0
+                match_count="$(printf '%s\n' "$matches" | wc -l)"
+                if (( match_count == 1 )); then
+                    IFS=$'\t' read -r chosen_id chosen_label _ <<< "$matches"
+                elif [[ -t 0 && -t 1 ]] && command -v fzf >/dev/null 2>&1; then
+                    local picked=""
+                    picked="$(printf '%s\n' "$matches" | fzf --delimiter=$'\t' --with-nth=2,3 --query="$query" --prompt='snippet ❯ ' || true)"
+                    [[ -n "$picked" ]] || return 0
+                    IFS=$'\t' read -r chosen_id chosen_label _ <<< "$picked"
+                else
+                    IFS=$'\t' read -r chosen_id chosen_label _ <<< "${matches%%$'\n'*}"
+                fi
+            else
+                if [[ -t 0 && -t 1 ]] && command -v fzf >/dev/null 2>&1; then
+                    local picked=""
+                    picked="$(
+                        jq -r '
+                            if type != "array" then empty
+                            else
+                                .[] |
+                                ((.text // "") | gsub("[\r\n\t]+"; " ") | gsub("  +"; " ")) as $p |
+                                "\(.id // "")\t\(.label // "(untitled)")\t\($p[0:80])"
+                            end
+                        ' "$snippets_file" |
+                        fzf --delimiter=$'\t' --with-nth=2,3 --prompt='snippet ❯ ' \
+                            --preview="jq -r --arg id {1} '.[] | select(.id == \$id) | .text // \"\"' $(printf '%q' "$snippets_file")" \
+                            --preview-window='down,40%,wrap' || true
+                    )"
+                    [[ -n "$picked" ]] || return 0
+                    IFS=$'\t' read -r chosen_id chosen_label _ <<< "$picked"
+                else
+                    die "usage: tonal snippet copy <query> (or run in a TTY with fzf)"
+                fi
+            fi
+
+            local text=""
+            text="$(jq -j --arg id "$chosen_id" 'first(.[] | select(.id == $id) | .text) // empty' "$snippets_file")"
+            printf '%s' "$text" | wl-copy
+            printf 'Copied snippet: %s\n' "$chosen_label"
+            ;;
+        pin)
+            need_cmd jq
+            local label="${*:-}"
+            local text=""
+            if [[ ! -t 0 ]]; then
+                IFS= read -r -d '' text || true
+            else
+                need_cmd wl-paste
+                text="$(wl-paste --no-newline 2>/dev/null || true)"
+            fi
+            [[ -n "$text" ]] || die "nothing to pin (clipboard/stdin is empty)"
+
+            if [[ -z "$label" ]]; then
+                local first_line=""
+                while IFS= read -r first_line; do
+                    first_line="${first_line#"${first_line%%[![:space:]]*}"}"
+                    first_line="${first_line%"${first_line##*[![:space:]]}"}"
+                    [[ -n "$first_line" ]] && break
+                done <<< "$text"
+                label="${first_line:0:40}"
+                [[ -n "$label" ]] || label="Snippet"
+            fi
+
+            local now="${EPOCHSECONDS:-$(date +%s)}"
+            local id="snip-${now}-${RANDOM}"
+            mkdir -p "${snippets_file%/*}"
+            local existing='[]'
+            if [[ -s "$snippets_file" ]] && jq -e 'type == "array"' "$snippets_file" >/dev/null 2>&1; then
+                existing="$(<"$snippets_file")"
+            fi
+
+            local tmp_file="${snippets_file}.tmp.$$"
+            printf '%s' "$existing" | jq \
+                --arg id "$id" \
+                --arg label "$label" \
+                --arg text "$text" \
+                --argjson created "$now" \
+                '. + [{id: $id, label: $label, text: $text, created: $created}]' > "$tmp_file"
+            mv -f "$tmp_file" "$snippets_file"
+            printf 'Pinned snippet: %s\n' "$label"
+            ;;
+        menu)
+            [[ -x "$scripts_dir/quick-hub.sh" ]] || die "quick-hub.sh not found in $scripts_dir"
+            exec "$scripts_dir/quick-hub.sh" --snippets
+            ;;
+        *)
+            die "usage: tonal snippet [list|copy [query]|pin [label]|menu]"
+            ;;
+    esac
+}
+
+cmd_wifi() {
+    local sub="${1:-menu}"
+    case "$sub" in
+        list)
+            need_cmd nmcli
+            exec nmcli device wifi list
+            ;;
+        menu)
+            [[ -x "$scripts_dir/quick-hub.sh" ]] || die "quick-hub.sh not found in $scripts_dir"
+            exec "$scripts_dir/quick-hub.sh" --wifi
+            ;;
+        *)
+            die "usage: tonal wifi [list|menu]"
+            ;;
+    esac
+}
+
+cmd_reload() {
+    if [[ -x "$scripts_dir/quick-hub.sh" ]] && grep -q -- '--reload)' "$scripts_dir/quick-hub.sh" 2>/dev/null; then
+        "$scripts_dir/quick-hub.sh" --reload
+    else
+        [[ -x "$hooks_dir/power-profile.sh" ]] && "$hooks_dir/power-profile.sh" >/dev/null 2>&1 || true
+        [[ -x "$hooks_dir/sync-glass-colors.sh" ]] && "$hooks_dir/sync-glass-colors.sh" >/dev/null 2>&1 || true
+        command -v hyprctl >/dev/null 2>&1 && hyprctl reload >/dev/null 2>&1 || true
+        command -v noctalia >/dev/null 2>&1 && noctalia msg config-reload >/dev/null 2>&1 || true
+        [[ -x "$hooks_dir/sync-status.sh" ]] && "$hooks_dir/sync-status.sh" --force >/dev/null 2>&1 || true
+        command -v noctalia >/dev/null 2>&1 && noctalia msg osd-show refresh "Desktop Synced" >/dev/null 2>&1 || true
+    fi
+    printf 'Reloaded Hyprland, Noctalia, and sync hooks.\n'
+}
+
+cmd_doctor() {
+    [[ -x "$repo_root/install.sh" ]] || die "install.sh not found at $repo_root/install.sh"
+    exec "$repo_root/install.sh" --doctor "$@"
+}
+
+cmd_help() {
+    cat <<EOF
+${C_BOLD}tonal${C_RESET} — tonal-dots desktop CLI
+
+${C_BOLD}Usage:${C_RESET}
+  tonal <command> [args...]
+
+${C_BOLD}Commands:${C_RESET}
+  status                               Show theme, look, modes, pomo, recording, notes, snippets & RSS
+  theme [dark|light|toggle|get]        Get or change Noctalia dark/light theme mode
+  look [crystal|editorial|zen|ink|cycle|get]
+                                       Get, set, or cycle Liquid Glass look preset
+  mode <eco|game|dnd|caffeine|nightlight> [on|off|toggle]
+                                       Control desktop modes (shorthands: tonal eco|game|dnd|caffeine|nightlight)
+  pomo [toggle|start [mins]|skip|reset|status]
+                                       Control Desk Clock Pomodoro timer
+  preset [list|load <name>|save <name>|delete <name>|menu]
+                                       Manage Hyprland workspace presets
+  qr [scan|clip|wifi|menu|--tty [clip|<text>]|<text>]
+                                       Scan, share, or print UTF-8 terminal QR codes
+  ocr                                  Capture region and copy OCR text to clipboard
+  rec [toggle|region|fullscreen|stop|status]
+                                       Control screen recording
+  notes [open|edit|path|cat|add <text...|->]
+                                       Open, view, or append to Quick Notes scratchpad
+  snippet [list|copy [query]|pin [label]|menu]
+                                       Manage pinned clipboard snippets
+  wifi [list|menu]                     List Wi-Fi networks or open Quick Hub picker
+  reload                               Reload Hyprland, Noctalia config, and sync hooks
+  doctor                               Run tonal-dots installation & health diagnostics
+  help, -h, --help                     Show this help message
+EOF
+}
+
+main() {
+    local cmd="${1:-help}"
+    shift || true
+    case "$cmd" in
+        status)                         cmd_status "$@" ;;
+        theme)                          cmd_theme "$@" ;;
+        look)                           cmd_look "$@" ;;
+        mode)                           cmd_mode "$@" ;;
+        eco|game|gaming|dnd|caffeine|nightlight)
+                                        cmd_mode "$cmd" "${1:-toggle}" ;;
+        pomo)                           cmd_pomo "$@" ;;
+        preset)                         cmd_preset "$@" ;;
+        qr)                             cmd_qr "$@" ;;
+        ocr)                            cmd_ocr "$@" ;;
+        rec)                            cmd_rec "$@" ;;
+        notes)                          cmd_notes "$@" ;;
+        snippet)                        cmd_snippet "$@" ;;
+        wifi)                           cmd_wifi "$@" ;;
+        reload)                         cmd_reload "$@" ;;
+        doctor)                         cmd_doctor "$@" ;;
+        help|-h|--help)                 cmd_help ;;
+        *)                              die "unknown command '$cmd' (run 'tonal help')" ;;
+    esac
+}
+
+main "$@"

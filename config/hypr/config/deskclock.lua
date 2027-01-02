@@ -12,6 +12,10 @@ local SYNC_STATUS_CMD = (os.getenv("HOME") or "") .. "/.config/noctalia/hooks/sy
 
 local GLASS_EXACT = {
     ["kitty"]                         = true,
+    ["tonal-dropterm"]                = true,
+    ["tonal-notes"]                   = true,
+    ["tonal-preset-prompt"]           = true,
+    ["tonal-btop-float"]              = true,
     ["foot"]                          = true,
     ["ghostty"]                       = true,
     ["konsole"]                       = true,
@@ -51,6 +55,9 @@ local unread_keys = {}
 local last_unread_csv = ""
 local last_payload = nil
 local last_badge_scratch = nil
+local last_badge_term = nil
+local last_badge_notes = nil
+local last_badge_pin = nil
 local last_badge_pip = nil
 local debounce_timer = nil
 local status_timer = nil
@@ -178,6 +185,29 @@ end
 local function is_hl_obj(v)
     local t = type(v)
     return t == "userdata" or t == "table"
+end
+
+local function is_pip_title(title)
+    if type(title) ~= "string" or title == "" then return false end
+    local b = title:byte(1)
+    if b ~= 80 and b ~= 112 then return false end
+    return title:match("^[Pp]icture[-%s]?[Ii]n[-%s]?[Pp]icture") ~= nil
+end
+
+local function has_tag(w, tag_name)
+    local tags = w and w.tags
+    if type(tags) ~= "table" then return false end
+    if tags[tag_name] == true then return true end
+    local dyn = tag_name .. "*"
+    for k, v in pairs(tags) do
+        if (k == tag_name or k == dyn) and v then return true end
+        if v == tag_name or v == dyn then return true end
+    end
+    return false
+end
+
+local function is_manual_pin(w)
+    return w.pinned == true and not has_tag(w, "autopip") and not is_pip_title(w.title)
 end
 
 local function is_mode_active()
@@ -358,13 +388,24 @@ evaluate = function(force, from_timer)
     local float_count = 0
     local has_floating = false
     local scratch = 0
+    local term = 0
+    local notes = 0
+    local pin = 0
 
     for _, w in ipairs(windows) do
         if w.mapped then
+            if is_manual_pin(w) then
+                pin = pin + 1
+            end
             local ws = w.workspace
             if ws then
                 local ws_id = ws.id
-                if (ws_id and ws_id < 0) or (type(ws.name) == "string" and ws.name:sub(1, 8) == "special:") then
+                local ws_name = type(ws.name) == "string" and ws.name or ""
+                if ws_name == "special:term" then
+                    term = 1
+                elseif ws_name == "special:notes" then
+                    notes = 1
+                elseif (ws_id and ws_id < 0) or ws_name:sub(1, 8) == "special:" then
                     scratch = scratch + 1
                 end
                 if not w.hidden and ws_id ~= nil then
@@ -483,7 +524,7 @@ evaluate = function(force, from_timer)
         last_payload = payload
         hl.exec_cmd("noctalia msg plugin andiakbar/deskclock:barswap all set:" .. payload)
     end
-    sync_badges_with_windows(scratch, force)
+    sync_badges_with_windows(scratch, term, notes, pin, force)
 end
 
 local function schedule_eval()
@@ -521,32 +562,58 @@ local function is_ws_visible(ws_id)
     return false
 end
 
-sync_badges_with_windows = function(scratch, force)
+sync_badges_with_windows = function(scratch, term, notes, pin, force)
     local ap = package.loaded["config.autopip"]
     if not ap then
         local ok, loaded = pcall(require, "config.autopip")
         if ok then ap = loaded end
     end
     local pip = (ap and ap.is_active and ap.is_active()) and 1 or 0
-    if force == true or scratch ~= last_badge_scratch or pip ~= last_badge_pip then
+    if force == true
+        or scratch ~= last_badge_scratch
+        or term ~= last_badge_term
+        or notes ~= last_badge_notes
+        or pin ~= last_badge_pin
+        or pip ~= last_badge_pip
+    then
         last_badge_scratch = scratch
+        last_badge_term = term
+        last_badge_notes = notes
+        last_badge_pin = pin
         last_badge_pip = pip
-        hl.exec_cmd("noctalia msg plugin andiakbar/deskclock:status all badges:scratch=" .. scratch .. ",pip=" .. pip)
+        hl.exec_cmd(string.format(
+            "noctalia msg plugin andiakbar/deskclock:status all badges:scratch=%d,term=%d,notes=%d,pin=%d,pip=%d",
+            scratch, term, notes, pin, pip
+        ))
     end
 end
 
 function M.sync_badges(force)
     local windows = hl.get_windows() or {}
     local scratch = 0
+    local term = 0
+    local notes = 0
+    local pin = 0
     for _, w in ipairs(windows) do
         if w.mapped then
+            if is_manual_pin(w) then
+                pin = pin + 1
+            end
             local ws = w.workspace
-            if ws and ((ws.id and ws.id < 0) or (type(ws.name) == "string" and ws.name:sub(1, 8) == "special:")) then
-                scratch = scratch + 1
+            if ws then
+                local ws_id = ws.id
+                local ws_name = type(ws.name) == "string" and ws.name or ""
+                if ws_name == "special:term" then
+                    term = 1
+                elseif ws_name == "special:notes" then
+                    notes = 1
+                elseif (ws_id and ws_id < 0) or ws_name:sub(1, 8) == "special:" then
+                    scratch = scratch + 1
+                end
             end
         end
     end
-    sync_badges_with_windows(scratch, force)
+    sync_badges_with_windows(scratch, term, notes, pin, force)
 end
 
 function M.set_unread_keys(csv)

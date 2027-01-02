@@ -74,11 +74,40 @@ hl.window_rule({
     },
 })
 
+-- Tonal Scratchpads & Utility Overlays
+hl.window_rule({
+    match     = { class = "^(tonal-dropterm)$" },
+    workspace = "special:term silent",
+    float     = true,
+    size      = { "monitor_w*0.78", "monitor_h*0.52" },
+    move      = { "monitor_w*0.11", "56" },
+})
+hl.window_rule({
+    match     = { class = "^(tonal-notes)$" },
+    workspace = "special:notes silent",
+    float     = true,
+    center    = true,
+    size      = { "monitor_w*0.64", "monitor_h*0.68" },
+})
+hl.window_rule({
+    match  = { class = "^(tonal-btop-float)$" },
+    float  = true,
+    center = true,
+    size   = { "monitor_w*0.72", "monitor_h*0.74" },
+})
+hl.window_rule({
+    match  = { class = "^(tonal-preset-prompt)$" },
+    float  = true,
+    center = true,
+    pin    = true,
+})
+
 -- Opt-in window blur: keep 2-pass Acrylic blur on terminals and translucent GTK/Qt/Noctalia glass surfaces;
 -- skip invisible under-window blur on all other opaque ARGB apps (e.g. antigravity-app, Electron, games, XWayland)
 -- without altering their borders, shadows, or outer rim glow.
 local blurGlassClasses = table.concat({
-    "kitty", "foot", "footclient", "ghostty", "com\\.mitchellh\\.ghostty",
+    "kitty", "tonal-dropterm", "tonal-notes", "tonal-preset-prompt", "tonal-btop-float",
+    "foot", "footclient", "ghostty", "com\\.mitchellh\\.ghostty",
     "[Kk]onsole", "[Aa]lacritty", "gnome-terminal.*", "org\\.gnome\\.Terminal",
     "org\\.gnome\\.Console", "xfce[0-9]?-terminal", "wezterm.*", "org\\.wezfurlong\\.wezterm",
     "org\\.kde\\..*", "org\\.gnome\\..*",
@@ -98,7 +127,7 @@ hl.window_rule({
 })
 
 -- Opacity Overrides
-local terminals = "^(kitty|foot|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)$"
+local terminals = "^(kitty|tonal-dropterm|tonal-notes|tonal-preset-prompt|tonal-btop-float|foot|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)$"
 
 hl.window_rule({ match = { class = "^(firefox|zen|google-chrome|chromium)$" }, opacity = "1.0 override", no_blur = true, no_glow = true })
 hl.window_rule({ match = { class = terminals }, opacity = "1.0 override" }) -- Override opacity in favor of terminal settings for opacity. If your terminal doesn't support transparency, you can remove this rule.

@@ -86,6 +86,10 @@ function onClick()
   noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "control-center", tab })
 end
 
+function onRightClick()
+  noctalia.runAsync({ "uwsm", "app", "--", "kitty", "--class", "tonal-btop-float", "--title", "System Monitor", "-e", "btop" })
+end
+
 noctalia.state.watch("deskclock.covered", function()
   if lastLocked then
     return

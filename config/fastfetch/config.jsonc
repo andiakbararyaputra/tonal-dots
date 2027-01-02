@@ -50,6 +50,16 @@
             "key": "{$2}{#1;32}  shell{#}"
         },
         {
+            "type": "terminal",
+            "key": "{$2}{#1;36}  term{#}",
+            "format": "{pretty-name}{?version} {version}{?}"
+        },
+        {
+            "type": "display",
+            "key": "{$2}{#1;35}󰍹  display{#}",
+            "format": "{width}x{height} @ {refresh-rate}Hz"
+        },
+        {
             "type": "theme",
             "key": "{$2}{#1;34}󰉼  theme{#}"
         },

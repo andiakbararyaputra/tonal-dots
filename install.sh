@@ -20,11 +20,14 @@ LINKS=(
     "noctalia|config/noctalia|$CONFIG_HOME/noctalia"
     "deskclock|local/share/noctalia/plugins/deskclock|$DATA_HOME/noctalia/plugins/deskclock"
     "kitty|config/kitty/kitty.conf|$CONFIG_HOME/kitty/kitty.conf"
+    "kitty|config/kitty/scrollback-pager.sh|$CONFIG_HOME/kitty/scrollback-pager.sh"
     "foot|config/foot/foot.ini|$CONFIG_HOME/foot/foot.ini"
     "alacritty|config/alacritty/alacritty.toml|$CONFIG_HOME/alacritty/alacritty.toml"
     "fish|config/fish/config.fish|$CONFIG_HOME/fish/config.fish"
     "fish|config/fish/conf.d|$CONFIG_HOME/fish/conf.d"
     "fish|config/fish/functions|$CONFIG_HOME/fish/functions"
+    "fish|config/fish/completions|$CONFIG_HOME/fish/completions"
+    "tonal|local/bin/tonal|$HOME/.local/bin/tonal"
     "starship|config/starship.toml|$CONFIG_HOME/starship.toml"
     "btop|config/btop/btop.conf|$CONFIG_HOME/btop/btop.conf"
     "nvim|config/nvim|$CONFIG_HOME/nvim"
@@ -166,19 +169,32 @@ run_doctor() {
         fi
     done
     if selected "hypr"; then
-        local presets_file="$CONFIG_HOME/hypr/config/presets.lua"
-        if [[ -f $presets_file ]]; then
-            if command -v luac >/dev/null 2>&1; then
-                if luac -p "$presets_file" >/dev/null 2>&1; then
-                    doc_ok "hypr: $presets_file (Lua syntax OK)"
+        local had_lua_nullglob=0
+        shopt -q nullglob && had_lua_nullglob=1
+        shopt -s nullglob
+        local lua_files=()
+        [[ -f "$REPO/config/hypr/hyprland.lua" ]] && lua_files+=("$REPO/config/hypr/hyprland.lua")
+        lua_files+=("$REPO/config/hypr/config/"*.lua)
+        ((had_lua_nullglob)) || shopt -u nullglob
+        if [[ ! -f "$REPO/config/hypr/hyprland.lua" ]]; then
+            doc_fail "hypr: missing config/hypr/hyprland.lua"
+        elif ((${#lua_files[@]} <= 1)); then
+            doc_fail "hypr: no Lua config files found under config/hypr/config/"
+        elif command -v luac >/dev/null 2>&1; then
+            local lua_file lua_checked=0 lua_failed=0
+            for lua_file in "${lua_files[@]}"; do
+                if luac -p "$lua_file" >/dev/null 2>&1; then
+                    lua_checked=$((lua_checked + 1))
                 else
-                    doc_fail "hypr: $presets_file has Lua syntax errors"
+                    doc_fail "hypr: ${lua_file#"$REPO/"} has Lua syntax errors"
+                    lua_failed=$((lua_failed + 1))
                 fi
-            else
-                doc_ok "hypr: $presets_file"
+            done
+            if ((lua_failed == 0)); then
+                doc_ok "hypr: Lua syntax OK ($lua_checked files validated)"
             fi
         else
-            doc_fail "hypr: missing $presets_file"
+            doc_warn "hypr: luac not found in PATH (skipping Lua syntax check)"
         fi
     fi
 
@@ -262,6 +278,26 @@ run_doctor() {
             doc_warn "${script_file#"$REPO/"} is not executable (invoked via bash; chmod +x recommended)"
         fi
     done
+    if selected "kitty"; then
+        script_file="$REPO/config/kitty/scrollback-pager.sh"
+        if [[ -x $script_file ]]; then
+            doc_ok "${script_file#"$REPO/"}"
+        elif [[ -e $script_file ]]; then
+            doc_fail "${script_file#"$REPO/"} is not executable (run chmod +x)"
+        else
+            doc_fail "${script_file#"$REPO/"} missing"
+        fi
+    fi
+    if selected "tonal"; then
+        script_file="$REPO/local/bin/tonal"
+        if [[ -x $script_file ]]; then
+            doc_ok "${script_file#"$REPO/"}"
+        elif [[ -e $script_file ]]; then
+            doc_fail "${script_file#"$REPO/"} is not executable (run chmod +x)"
+        else
+            doc_fail "${script_file#"$REPO/"} missing"
+        fi
+    fi
     ((had_nullglob)) || shopt -u nullglob
 
     echo
@@ -276,13 +312,24 @@ run_doctor() {
 
     echo
     echo "Optional dependencies:"
-    for dep in pactl powerprofilesctl tesseract grim slurp wl-copy satty hyprpicker dbus-monitor; do
+    for dep in pactl powerprofilesctl tesseract grim slurp wl-copy wl-paste cliphist satty hyprpicker dbus-monitor qrencode zbarimg nmcli; do
         if dep_path="$(command -v "$dep" 2>/dev/null)"; then
             doc_ok "$dep ($dep_path)"
         else
             doc_warn "$dep not found in PATH"
         fi
     done
+    local rec_dep rec_path=""
+    for rec_dep in wl-screenrec gpu-screen-recorder wf-recorder; do
+        if rec_path="$(command -v "$rec_dep" 2>/dev/null)"; then
+            break
+        fi
+    done
+    if [[ -n $rec_path ]]; then
+        doc_ok "screen-recorder ($rec_path)"
+    else
+        doc_warn "screen-recorder (install wl-screenrec, gpu-screen-recorder, or wf-recorder for SUPER+SHIFT+R)"
+    fi
 
     echo
     echo "Idle RAM budget (< 1.2 GiB / 1228 MiB):"
@@ -371,6 +418,8 @@ backup_rel() {
         printf 'config/%s' "${target#"$CONFIG_HOME/"}"
     elif [[ $target == "$DATA_HOME/"* ]]; then
         printf 'local/share/%s' "${target#"$DATA_HOME/"}"
+    elif [[ $target == "$HOME/.local/bin/"* ]]; then
+        printf 'local/bin/%s' "${target#"$HOME/.local/bin/"}"
     else
         printf '%s' "${target##*/}"
     fi

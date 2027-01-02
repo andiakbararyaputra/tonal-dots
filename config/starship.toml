@@ -26,7 +26,9 @@ $c\
 $java\
 $zig\
 $docker_context\
+${env_var.DIRENV_DIR}\
 $fill\
+$shlvl\
 $jobs\
 $cmd_duration\
 $status
@@ -93,6 +95,13 @@ deleted = "✘"
 
 [git_state]
 format = "([$state( $progress_current/$progress_total)](bold yellow) )"
+
+[shlvl]
+disabled = false
+threshold = 2
+symbol = "󰆍 "
+style = "dimmed magenta"
+format = " [$symbol$shlvl]($style)"
 
 [jobs]
 threshold = 1
@@ -193,3 +202,9 @@ format = "[·](bright-black) [$symbol$version]($style) "
 symbol = " "
 style = "blue"
 format = "[·](bright-black) [$symbol$context]($style) "
+
+[env_var.DIRENV_DIR]
+# Zero-fork direnv indicator (keep [direnv] absent to avoid forking `direnv status`)
+symbol = "󱁿 "
+style = "dimmed green"
+format = "[·](bright-black) [${symbol}env]($style) "

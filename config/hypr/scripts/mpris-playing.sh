@@ -156,7 +156,9 @@ resolve_art() {
 }
 
 extract_media() {
-    local player="$1" parsed legacy="" title="" artist="" art_url="" art_path="" info="" j_title="" j_artist="" j_art="" j_legacy=""
+    local player="$1" parsed legacy="" title="" artist="" art_url="" art_path="" info=""
+    local length_us=0 position_us=0 pos_raw="" app="" rt="" ts_sec="" ts_frac="" ts_ms=0
+    local j_title="" j_artist="" j_art="" j_legacy="" j_app="" j_player=""
     EXTRACTED_MEDIA=""
     EXTRACTED_INFO=""
     ((HAS_JQ)) || return 0
@@ -168,18 +170,45 @@ extract_media() {
         ((($d["xesam:artist"].data) | if type == "array" then map(select(length > 0)) | join(", ") elif type == "string" then . else "" end) // "" | clean) as $a |
         (($d["xesam:title"].data // "") | clean) as $t |
         (($d["mpris:artUrl"].data // "") | clean) as $u |
+        (($d["mpris:length"].data // 0) | if type == "number" and . > 0 then floor else 0 end) as $len |
         (if $t != "" and $a != "" then "\($t) · \($a)" elif $t != "" then $t else "" end | trunc(46)) as $legacy |
-        $legacy, ($t | trunc(46)), ($a | trunc(42)), $u
+        $legacy, ($t | trunc(46)), ($a | trunc(42)), $u, $len
     ' 2>/dev/null) || return 0
     {
         IFS= read -r legacy || true
         IFS= read -r title || true
         IFS= read -r artist || true
         IFS= read -r art_url || true
+        IFS= read -r length_us || true
     } <<<"$parsed"
+    [[ "$length_us" =~ ^[0-9]+$ ]] || length_us=0
     if [[ -n "$title" ]]; then
         resolve_art "$art_url"
         art_path="$REPLY"
+        pos_raw=$(busctl --user get-property "$player" /org/mpris/MediaPlayer2 \
+            org.mpris.MediaPlayer2.Player Position 2>/dev/null || true)
+        if [[ "$pos_raw" =~ ^[xt][[:space:]]+([0-9]+)$ ]]; then
+            position_us="${BASH_REMATCH[1]}"
+        else
+            position_us=0
+        fi
+        app="${player#org.mpris.MediaPlayer2.}"
+        app="${app%%.instance*}"
+        rt="${EPOCHREALTIME:-}"
+        if [[ "$rt" == *.* ]]; then
+            ts_sec="${rt%%.*}"
+            ts_frac="${rt#*.}"
+        elif [[ "$rt" == *,* ]]; then
+            ts_sec="${rt%%,*}"
+            ts_frac="${rt#*,}"
+        else
+            ts_sec="${EPOCHSECONDS:-0}"
+            ts_frac="000"
+        fi
+        ts_frac="${ts_frac}000"
+        ts_ms="${ts_sec}${ts_frac:0:3}"
+        [[ "$ts_ms" =~ ^[0-9]+$ ]] || ts_ms=0
+
         if json_escape_simple "$title"; then
             j_title="$REPLY"
             if json_escape_simple "$artist"; then
@@ -188,14 +217,29 @@ extract_media() {
                     j_art="$REPLY"
                     if json_escape_simple "$legacy"; then
                         j_legacy="$REPLY"
-                        info="{\"title\":\"${j_title}\",\"artist\":\"${j_artist}\",\"art\":\"${j_art}\",\"text\":\"${j_legacy}\"}"
+                        if json_escape_simple "$app"; then
+                            j_app="$REPLY"
+                            if json_escape_simple "$player"; then
+                                j_player="$REPLY"
+                                info="{\"title\":\"${j_title}\",\"artist\":\"${j_artist}\",\"art\":\"${j_art}\",\"text\":\"${j_legacy}\",\"app\":\"${j_app}\",\"player\":\"${j_player}\",\"lengthUs\":${length_us},\"positionUs\":${position_us},\"tsMs\":${ts_ms}}"
+                            fi
+                        fi
                     fi
                 fi
             fi
         fi
         if [[ -z "$info" ]]; then
-            info=$(jq -cn --arg title "$title" --arg artist "$artist" --arg art "$art_path" --arg text "$legacy" \
-                '{title: $title, artist: $artist, art: $art, text: $text}' 2>/dev/null) || info=""
+            info=$(jq -cn \
+                --arg title "$title" \
+                --arg artist "$artist" \
+                --arg art "$art_path" \
+                --arg text "$legacy" \
+                --arg app "$app" \
+                --arg player "$player" \
+                --argjson lengthUs "$length_us" \
+                --argjson positionUs "$position_us" \
+                --argjson tsMs "$ts_ms" \
+                '{title: $title, artist: $artist, art: $art, text: $text, app: $app, player: $player, lengthUs: $lengthUs, positionUs: $positionUs, tsMs: $tsMs}' 2>/dev/null) || info=""
         fi
     fi
     EXTRACTED_MEDIA="$legacy"
@@ -330,6 +374,9 @@ audio_scan() {
 
 mpris_line_relevant() {
     local l="$1"
+    if [[ $l == *'"Seeked"'* ]]; then
+        return 0
+    fi
     # Skip PropertiesChanged churn that does not touch PlaybackStatus or Metadata
     if [[ $l == *'"PropertiesChanged"'* && $l != *'"PlaybackStatus"'* && $l != *'"Metadata"'* ]]; then
         return 1
@@ -402,6 +449,7 @@ start_mpris_child() {
         exec 9>&-
         busctl --user monitor --json=short \
             --match "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2',arg0='org.mpris.MediaPlayer2.Player'" \
+            --match "type='signal',interface='org.mpris.MediaPlayer2.Player',member='Seeked',path='/org/mpris/MediaPlayer2'" \
             --match "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'" \
             </dev/null 2>/dev/null || true
         printf '__TONAL_EOF_MPRIS__\n'

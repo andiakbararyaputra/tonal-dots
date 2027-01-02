@@ -31,8 +31,38 @@ local function decodeMediaInfo(raw)
   if text == "" then
     text = artist ~= "" and (title .. " · " .. artist) or title
   end
-  local sig = title .. "\0" .. artist .. "\0" .. art
-  return { title = title, artist = artist, art = art }, sig, text
+  local app = type(decoded.app) == "string" and noctalia.string.trim(decoded.app) or ""
+  local player = type(decoded.player) == "string" and noctalia.string.trim(decoded.player) or ""
+  local lengthUs = tonumber(decoded.lengthUs) or 0
+  local positionUs = tonumber(decoded.positionUs) or 0
+  local lengthMs = lengthUs > 0 and math.floor(lengthUs / 1000) or 0
+  local positionMs = positionUs > 0 and math.floor(positionUs / 1000) or 0
+  local now = noctalia.nowMs()
+  local rawTs = tonumber(decoded.tsMs)
+  local tsMs
+  if rawTs and rawTs > 0 and (type(now) ~= "number" or now >= 1000000000000 or rawTs < 1000000000000) then
+    tsMs = math.floor(rawTs)
+  else
+    tsMs = now
+  end
+  local sig = title
+    .. "\0" .. artist
+    .. "\0" .. art
+    .. "\0" .. app
+    .. "\0" .. player
+    .. "\0" .. tostring(lengthMs)
+    .. "\0" .. tostring(positionMs)
+    .. "\0" .. tostring(tsMs)
+  return {
+    title = title,
+    artist = artist,
+    art = art,
+    app = app,
+    player = player,
+    lengthMs = lengthMs,
+    positionMs = positionMs,
+    tsMs = tsMs,
+  }, sig, text
 end
 
 local function applyMediaInfo(raw)

@@ -7,6 +7,10 @@ local function app_name(cmd)
     return (cmd or ""):match("^%S+") or ""
 end
 
+local function workflows()
+    return package.loaded["config.workflows"] or require("config.workflows")
+end
+
 ---------------------------
 ---- WINDOW MANAGEMENT ----
 ---------------------------
@@ -14,8 +18,11 @@ end
 -- Window manipulation
 hl.bind(mainMod .. " + Escape",      hl.dsp.exec_cmd("hyprctl kill"), { desc = "[Window] Force-kill window (click to select)" })
 hl.bind(mainMod .. " + Q",           function() (package.loaded["config.autopip"] or require("config.autopip")).close_active() end, { desc = "[Window] Close active window (or exit PiP)" })
-hl.bind(mainMod .. " + ALT + Space", hl.dsp.window.float({ action = "toggle" }), { desc = "[Window] Toggle floating" })
-hl.bind(mainMod .. " + D",           hl.dsp.window.fullscreen({ mode = 1 }), { desc = "[Window] Maximize window (keeps bar)" })
+hl.bind(mainMod .. " + ALT + Space",     hl.dsp.window.float({ action = "toggle" }), { desc = "[Window] Toggle floating" })
+hl.bind(mainMod .. " + CONTROL + Space", function() workflows().cycle_smart_float() end, { desc = "[Window] Cycle smart-float size (compact / medium / theater)" })
+hl.bind(mainMod .. " + Y",               function() workflows().toggle_pin() end, { desc = "[Window] Pin / unpin floating window (always on top)" })
+hl.bind(mainMod .. " + M",               function() workflows().enter_marks_submap() end, { desc = "[Window] Window marks & run-or-raise (1-9, w/e/t/c/n)" })
+hl.bind(mainMod .. " + D",               hl.dsp.window.fullscreen({ mode = 1 }), { desc = "[Window] Maximize window (keeps bar)" })
 hl.bind(mainMod .. " + F",           hl.dsp.window.fullscreen(), { desc = "[Window] Toggle fullscreen" })
 hl.bind(mainMod .. " + J",           hl.dsp.layout("togglesplit"), { desc = "[Window] Toggle split orientation" })
 
@@ -27,13 +34,11 @@ hl.bind(mainMod .. " + ALT + Right", hl.dsp.group.next(), { desc = "[Window] Nex
 
 -- Keyboard resize submap
 local function enter_resize_submap()
-    hl.dispatch(hl.dsp.submap("resize"))
-    hl.exec_cmd(noctCall .. "osd-show arrows-move 'Resize Mode (Esc/Enter)'")
+    workflows().enter_submap("resize", "Resize")
 end
 
 local function exit_resize_submap()
-    hl.dispatch(hl.dsp.submap("reset"))
-    hl.exec_cmd(noctCall .. "osd-show arrows-move 'Resize Mode: Off'")
+    workflows().exit_submap()
 end
 
 hl.bind(mainMod .. " + R", enter_resize_submap, { desc = "[Window] Enter keyboard resize mode" })
@@ -151,6 +156,8 @@ hl.bind(mainMod .. " + Print",         hl.dsp.exec_cmd(noctCall .. "screenshot-f
 hl.bind(mainMod .. " + ALT + Print",   hl.dsp.exec_cmd(noctCall .. "screenshot-window"), { desc = "[Capture] Screenshot active window (opens in Satty)" })
 hl.bind(mainMod .. " + SHIFT + Print", hl.dsp.exec_cmd(noctCall .. "annotate"), { desc = "[Capture] Annotate current screen" })
 hl.bind(mainMod .. " + SHIFT + O",     hl.dsp.exec_cmd(homeDir .. "/.config/hypr/scripts/ocr-region.sh"), { desc = "[Capture] OCR region to clipboard" })
+hl.bind(mainMod .. " + SHIFT + Q",     hl.dsp.exec_cmd(homeDir .. "/.config/hypr/scripts/qr-tool.sh"), { desc = "[Capture] QR code toolkit (scan / clipboard / Wi-Fi)" })
+hl.bind(mainMod .. " + SHIFT + R",     hl.dsp.exec_cmd(homeDir .. "/.config/hypr/scripts/record-screen.sh --toggle"), { desc = "[Capture] Start / stop screen recording" })
 
 -- Quick Toggles & Theming
 hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd(noctCall .. "power-cycle"), { desc = "[Toggle] Cycle power profile (saver / balanced / perf)" })
@@ -165,7 +172,8 @@ hl.bind(mainMod .. " + ALT + T",   hl.dsp.exec_cmd(noctCall .. "theme-mode-toggl
 hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(noctCall .. "panel-toggle wallpaper"), { desc = "[Shell] Open wallpaper picker" })
 
 -- Clipboard
-hl.bind(mainMod .. " + V", hl.dsp.exec_cmd(noctCall .. "panel-toggle clipboard"), { desc = "[Shell] Open clipboard history" })
+hl.bind(mainMod .. " + V",         hl.dsp.exec_cmd(noctCall .. "panel-toggle clipboard"), { desc = "[Shell] Open clipboard history" })
+hl.bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd(homeDir .. "/.config/hypr/scripts/quick-hub.sh --snippets"), { desc = "[Shell] Open pinned clipboard snippets" })
 
 -- Notifications
 hl.bind(mainMod .. " + A", hl.dsp.exec_cmd("sh -c '" .. noctCall .. "panel-toggle control-center notifications >/dev/null 2>&1 & noctalia msg plugin andiakbar/deskclock:notifs all clear >/dev/null 2>&1'"), { desc = "[Shell] Open notifications panel" })
@@ -205,4 +213,6 @@ hl.bind(mainMod .. " + CONTROL + mouse_down", hl.dsp.focus({ workspace = "m+1" }
 -- Special workspace (scratchpad)
 hl.bind(mainMod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special" }), { desc = "[Workspace] Move window to scratchpad" })
 hl.bind(mainMod .. " + S",         hl.dsp.workspace.toggle_special(), { desc = "[Workspace] Toggle scratchpad overlay" })
+hl.bind(mainMod .. " + grave",     function() workflows().toggle_dropterm() end, { desc = "[Workspace] Toggle drop-down Quake terminal" })
+hl.bind(mainMod .. " + N",         function() workflows().toggle_notes() end, { desc = "[Workspace] Toggle Quick Notes scratchpad" })
 hl.bind(mainMod .. " + ALT + L",   hl.dsp.exec_cmd(homeDir .. "/.config/hypr/scripts/quick-hub.sh --presets"), { desc = "[Workspace] Open workspace layout presets" })

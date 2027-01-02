@@ -75,6 +75,10 @@ if status is-interactive
         bind -M insert \ec fzf-cd-widget
         bind shift-tab fzf_complete
         bind -M insert shift-tab fzf_complete
+        bind \cg frg
+        bind -M insert \cg frg
+        bind \eg fgl
+        bind -M insert \eg fgl
     end
 
     # Collapse previous prompts to just the prompt character (zero-fork builtin matching starship.toml)
@@ -147,4 +151,7 @@ if status is-interactive
     abbr lla 'eza --icons=auto --group-directories-first --long --git --header --no-user -a'
     abbr lt 'eza --icons=auto --group-directories-first --tree --level=2'
     abbr ff 'fastfetch'
+    abbr tn 'tonal'
+    abbr tns 'tonal status'
+    abbr tnn 'tonal notes'
 end

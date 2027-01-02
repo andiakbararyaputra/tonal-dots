@@ -5,6 +5,8 @@
 local common = require("./lib/common.luau")
 
 local IDLE_POLL_MS = 3600000
+local PROGRESS_POLL_MS = 2000
+local PROGRESS_TRACK_H = 36
 local MAX_SPINE_PX = 200
 local MIN_SPINE_PX = 48
 local setIntervalOnce = common.makeIntervalSetter()
@@ -27,9 +29,36 @@ local function buildActiveMedia()
     local title = mediaInfo.title
     local artist = type(mediaInfo.artist) == "string" and mediaInfo.artist or ""
     local art = type(mediaInfo.art) == "string" and mediaInfo.art or ""
-    return { title = title, artist = artist, art = art }, title .. "\001" .. artist .. "\001" .. art
+    local app = type(mediaInfo.app) == "string" and mediaInfo.app or ""
+    local lengthMs = math.max(0, math.floor(tonumber(mediaInfo.lengthMs) or 0))
+    local positionMs = math.max(0, math.floor(tonumber(mediaInfo.positionMs) or 0))
+    local tsMs = tonumber(mediaInfo.tsMs) or noctalia.nowMs()
+    local sig = title
+      .. "\001" .. artist
+      .. "\001" .. art
+      .. "\001" .. app
+      .. "\001" .. tostring(lengthMs)
+      .. "\001" .. tostring(positionMs)
+      .. "\001" .. tostring(tsMs)
+    return {
+      title = title,
+      artist = artist,
+      art = art,
+      app = app,
+      lengthMs = lengthMs,
+      positionMs = positionMs,
+      tsMs = tsMs,
+    }, sig
   elseif mediaText ~= "" then
-    return { title = mediaText, artist = "", art = "" }, mediaText .. "\001\001"
+    return {
+      title = mediaText,
+      artist = "",
+      art = "",
+      app = "",
+      lengthMs = 0,
+      positionMs = 0,
+      tsMs = 0,
+    }, mediaText .. "\001\001\001\0010\0010\0010"
   end
   return nil, ""
 end
@@ -50,8 +79,74 @@ function onMediaPrevHover(state) setHoveredCtrl("prev", state) end
 function onMediaToggleHover(state) setHoveredCtrl("toggle", state) end
 function onMediaNextHover(state) setHoveredCtrl("next", state) end
 
+local function sanitizeArg(s)
+  return string.gsub(tostring(s or ""), '["\\\r\n]', "")
+end
+
 function onMediaCardClick()
+  local app = activeMedia and sanitizeArg(activeMedia.app) or ""
+  if app ~= "" then
+    local expr = string.format(
+      'local m = package.loaded["config.deskclock"]; if m and m.focus_app then m.focus_app("%s", "%s") end',
+      app,
+      app
+    )
+    noctalia.runAsync({ "hyprctl", "eval", expr })
+  else
+    noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "control-center" })
+  end
+end
+
+function onRightClick()
   noctalia.runAsync({ "noctalia", "msg", "panel-toggle", "control-center" })
+end
+
+function onScroll(delta)
+  local dir = nil
+  local t = type(delta)
+  if t == "string" then
+    local lower = string.lower(delta)
+    if lower == "up" or lower == "scroll_up" or lower == "+" then
+      dir = 1
+    elseif lower == "down" or lower == "scroll_down" or lower == "-" then
+      dir = -1
+    else
+      dir = tonumber(delta)
+    end
+  elseif t == "number" then
+    dir = delta
+  elseif t == "table" then
+    local v = delta.deltaY
+    if v == nil then
+      v = delta.y
+    end
+    if v == nil then
+      v = delta.delta
+    end
+    if type(v) == "number" then
+      dir = v
+    elseif type(v) == "string" then
+      local lower = string.lower(v)
+      if lower == "up" or lower == "scroll_up" then
+        dir = 1
+      elseif lower == "down" or lower == "scroll_down" then
+        dir = -1
+      else
+        dir = tonumber(v)
+      end
+    elseif type(delta.direction) == "string" then
+      local lower = string.lower(delta.direction)
+      if lower == "up" or lower == "scroll_up" then
+        dir = 1
+      elseif lower == "down" or lower == "scroll_down" then
+        dir = -1
+      end
+    end
+  end
+  if type(dir) ~= "number" or dir == 0 then
+    return
+  end
+  noctalia.runAsync({ "noctalia", "msg", dir > 0 and "volume-up" or "volume-down" })
 end
 function onMediaPrevClick()
   noctalia.runAsync({ "noctalia", "msg", "media", "previous" })
@@ -122,12 +217,13 @@ local function buildSpine(media)
 end
 
 render = function(force)
-  setIntervalOnce(IDLE_POLL_MS)
   if lastLocked then
+    setIntervalOnce(IDLE_POLL_MS)
     return
   end
 
   if not activeMedia then
+    setIntervalOnce(IDLE_POLL_MS)
     if lastVisible ~= false then
       lastVisible = false
       lastSig = "hidden"
@@ -136,7 +232,20 @@ render = function(force)
     return
   end
 
-  local sig = mediaSig .. "\002" .. (hoveredCtrl or "")
+  local lengthMs = activeMedia.lengthMs or 0
+  local hasProgress = lengthMs > 0
+  setIntervalOnce(hasProgress and PROGRESS_POLL_MS or IDLE_POLL_MS)
+
+  local fillPx = 0
+  if hasProgress then
+    local now = noctalia.nowMs()
+    local tsMs = activeMedia.tsMs or now
+    local elapsedMs = math.max(0, now - tsMs)
+    local progress = math.max(0, math.min(1, ((activeMedia.positionMs or 0) + elapsedMs) / lengthMs))
+    fillPx = math.max(4, math.min(PROGRESS_TRACK_H, math.floor(PROGRESS_TRACK_H * progress + 0.5)))
+  end
+
+  local sig = mediaSig .. "\002" .. (hoveredCtrl or "") .. "\002" .. tostring(fillPx)
   if not force and lastVisible == true and sig == lastSig then
     return
   end
@@ -204,6 +313,31 @@ render = function(force)
     ctrlPill("next", "player-skip-forward", "onMediaNextHover", "onMediaNextClick", false),
   })
 
+  local children = {
+    thumb,
+    ui.row({ width = 14, height = 2, radius = 999, fill = "primary/0.50" }, {}),
+    spineLabel,
+  }
+  if hasProgress then
+    table.insert(children, ui.column({
+      width = 4,
+      height = PROGRESS_TRACK_H,
+      radius = 999,
+      clip = true,
+      fill = "on_surface/0.16",
+      align = "center",
+    }, {
+      ui.row({
+        width = 4,
+        height = fillPx,
+        radius = 999,
+        fill = "primary",
+      }, {}),
+    }))
+  end
+  table.insert(children, ui.row({ width = 14, height = 2, radius = 999, fill = "on_surface/0.22" }, {}))
+  table.insert(children, controls)
+
   if lastVisible ~= true then
     lastVisible = true
     barWidget.setVisible(true)
@@ -214,17 +348,15 @@ render = function(force)
     paddingV = 6,
     align = "center",
     justify = "center",
-  }, {
-    thumb,
-    ui.row({ width = 14, height = 2, radius = 999, fill = "primary/0.50" }, {}),
-    spineLabel,
-    ui.row({ width = 14, height = 2, radius = 999, fill = "on_surface/0.22" }, {}),
-    controls,
-  }))
+  }, children))
 end
 
 function update()
-  setIntervalOnce(IDLE_POLL_MS)
+  if lastLocked or not activeMedia or (activeMedia.lengthMs or 0) <= 0 then
+    setIntervalOnce(IDLE_POLL_MS)
+    return
+  end
+  render(false)
 end
 
 noctalia.state.watch("deskclock.mediaInfo", function(value)

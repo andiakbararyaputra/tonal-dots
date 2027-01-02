@@ -46,7 +46,14 @@ local function pomoSig(p)
   if type(p) ~= "table" or p.active ~= true then
     return "0"
   end
-  return "1|" .. (p.paused == true and "P" or "R") .. "|" .. tostring(math.max(0, math.floor(tonumber(p.remainingSec) or 0)))
+  local phase = (p.phase == "short_break" or p.phase == "long_break") and p.phase or "focus"
+  local round = math.max(1, math.min(4, math.floor(tonumber(p.round) or 1)))
+  local stateTag = (p.awaitingConfirm == true and "A") or (p.paused == true and "P") or "R"
+  return "1|"
+    .. stateTag
+    .. "|" .. phase
+    .. "|" .. tostring(round)
+    .. "|" .. tostring(math.max(0, math.floor(tonumber(p.remainingSec) or 0)))
 end
 
 local function findHoveredApp()
@@ -177,11 +184,57 @@ render = function(force)
   }
 
   if type(pomo) == "table" and pomo.active == true then
+    local awaiting = pomo.awaitingConfirm == true
     local paused = pomo.paused == true
-    local fill = paused and (pomoHovered and "surface_container_highest/0.82" or "surface_container_highest/0.64")
-      or (pomoHovered and "surface_container_highest/0.86" or "surface_container_highest/0.72")
-    local fg = paused and "on_surface/0.68" or "on_surface/0.95"
-    local iconColor = paused and "on_surface/0.68" or "primary"
+    local phase = (pomo.phase == "short_break" or pomo.phase == "long_break") and pomo.phase or "focus"
+    local round = math.max(1, math.min(4, math.floor(tonumber(pomo.round) or 1)))
+    local timeText = common.formatDuration(pomo.remainingSec)
+    local fill
+    local fg
+    local iconColor
+    local glyph
+    local text
+    local fontFamily = "JetBrainsMono Nerd Font Propo"
+
+    if awaiting then
+      fill = pomoHovered and "tertiary/0.30" or "tertiary/0.20"
+      fg = "on_surface/0.95"
+      iconColor = "tertiary"
+      glyph = "player-play"
+      text = "Start Focus " .. tostring(round) .. "/4"
+      fontFamily = "Adwaita Sans"
+    elseif paused then
+      fill = pomoHovered and "surface_container_highest/0.82" or "surface_container_highest/0.64"
+      fg = "on_surface/0.68"
+      iconColor = "on_surface/0.68"
+      glyph = "player-pause"
+      if phase == "short_break" then
+        text = "Break · " .. timeText
+      elseif phase == "long_break" then
+        text = "Long Break · " .. timeText
+      else
+        text = tostring(round) .. "/4 · " .. timeText
+      end
+    elseif phase == "short_break" then
+      fill = pomoHovered and "surface_container_highest/0.86" or "surface_container_highest/0.72"
+      fg = "on_surface/0.95"
+      iconColor = "secondary"
+      glyph = "coffee"
+      text = "Break · " .. timeText
+    elseif phase == "long_break" then
+      fill = pomoHovered and "surface_container_highest/0.86" or "surface_container_highest/0.72"
+      fg = "on_surface/0.95"
+      iconColor = "tertiary"
+      glyph = "mug"
+      text = "Long Break · " .. timeText
+    else
+      fill = pomoHovered and "surface_container_highest/0.86" or "surface_container_highest/0.72"
+      fg = "on_surface/0.95"
+      iconColor = "primary"
+      glyph = "clock"
+      text = tostring(round) .. "/4 · " .. timeText
+    end
+
     table.insert(rows, ui.row({
       fill = fill,
       radius = 999,
@@ -193,12 +246,12 @@ render = function(force)
       onHover = "onPomoHover",
       onClick = "onPomoClicked",
     }, {
-      ui.glyph({ name = paused and "player-pause" or "clock", size = 13, color = iconColor }),
+      ui.glyph({ name = glyph, size = 13, color = iconColor }),
       ui.label({
-        text = common.formatDuration(pomo.remainingSec),
+        text = text,
         fontSize = 12,
         fontWeight = "semibold",
-        fontFamily = "JetBrainsMono Nerd Font Propo",
+        fontFamily = fontFamily,
         color = fg,
       }),
     }))
@@ -315,33 +368,7 @@ function onPomoHover(state)
 end
 
 function onPomoClicked()
-  local cur = type(pomo) == "table" and pomo or {}
-  if cur.active ~= true then
-    return
-  end
-  local now = noctalia.nowMs()
-  if cur.paused == true then
-    local rem = math.max(1, math.floor(tonumber(cur.remainingSec) or 0))
-    noctalia.state.set("deskclock.pomo", {
-      active = true,
-      paused = false,
-      remainingSec = rem,
-      label = cur.label or "Focus",
-      endAtMs = now + rem * 1000,
-      updatedAtMs = now,
-    })
-  else
-    local endAt = tonumber(cur.endAtMs)
-    local rem = endAt and math.max(1, math.ceil((endAt - now) / 1000)) or math.max(0, math.floor(tonumber(cur.remainingSec) or 0))
-    noctalia.state.set("deskclock.pomo", {
-      active = true,
-      paused = true,
-      remainingSec = rem,
-      label = cur.label or "Focus",
-      endAtMs = nil,
-      updatedAtMs = now,
-    })
-  end
+  noctalia.runAsync({ "noctalia", "msg", "plugin", "andiakbar/deskclock:status", "all", "pomo:toggle" })
 end
 
 noctalia.state.watch("deskclock.apps", function(value)

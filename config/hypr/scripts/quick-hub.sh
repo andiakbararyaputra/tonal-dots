@@ -8,6 +8,9 @@ cache_home="${XDG_CACHE_HOME:-$HOME/.cache}"
 state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
 look_preset_file="$state_home/noctalia/look-preset"
 presets_file="$state_home/noctalia/workspace-presets.json"
+snippets_file="$state_home/noctalia/pinned-snippets.json"
+pomo_status_file="$runtime_dir/tonal-pomo-status"
+recording_state_file="$runtime_dir/tonal-recording.state"
 desktop_cache_file="$cache_home/tonal-desktop-apps.tsv"
 desktop_cache_key_file="$cache_home/tonal-desktop-apps.key"
 caffeine_file="$runtime_dir/tonal-caffeine-active"
@@ -63,6 +66,15 @@ readonly ICO_EXTEND=$'\uf07e'
 readonly ICO_LAYOUT=$'\uf009'
 readonly ICO_EDIT=$'\uf040'
 readonly ICO_SAVE=$'\uf0c7'
+readonly ICO_QR=$'\uf029'
+readonly ICO_REC=$'\uf03d'
+readonly ICO_STOP=$'\uf04d'
+readonly ICO_NOTE=$'\uf249'
+readonly ICO_PIN=$'\uf08d'
+readonly ICO_CLIP=$'\uf0ea'
+readonly ICO_LOCK=$'\uf023'
+readonly ICO_UNLOCK=$'\uf09c'
+readonly ICO_SKIP=$'\uf051'
 
 declare -a cleanup_paths=()
 cleanup_all() {
@@ -92,6 +104,97 @@ read_all() {
 read_trimmed() {
     read_all "$1"
     REPLY="${REPLY//[[:space:]]/}"
+}
+
+resolve_xdg_dir() {
+    local key="$1" fallback="$2"
+    local env_val="${!key:-}"
+    if [[ -n "$env_val" ]]; then
+        REPLY="$env_val"
+        return 0
+    fi
+    local user_dirs="$config_home/user-dirs.dirs" line="" val=""
+    if [[ -r "$user_dirs" ]]; then
+        while IFS= read -r line; do
+            [[ "$line" == "${key}="* ]] || continue
+            val="${line#*=}"
+            val="${val#\"}"
+            val="${val%\"}"
+            val="${val#\'}"
+            val="${val%\'}"
+            val="${val/#\$HOME/$HOME}"
+            val="${val/#\$\{HOME\}/$HOME}"
+            if [[ -n "$val" ]]; then
+                REPLY="$val"
+                return 0
+            fi
+        done < "$user_dirs"
+    fi
+    REPLY="$fallback"
+}
+
+if [[ -d "$HOME/Dokumen" ]]; then
+    resolve_xdg_dir XDG_DOCUMENTS_DIR "$HOME/Dokumen"
+else
+    resolve_xdg_dir XDG_DOCUMENTS_DIR "$HOME/Documents"
+fi
+docs_dir="$REPLY"
+notes_file="$docs_dir/Notes/scratch.md"
+
+prompt_terminal_input() {
+    local prompt="$1"
+    local masked="${2:-0}"
+    REPLY=""
+    if ! command -v kitty >/dev/null 2>&1; then
+        osd alert-circle "Missing kitty for input prompt"
+        return 1
+    fi
+
+    local old_umask out_file val=""
+    old_umask="$(umask)"
+    umask 077
+    out_file="$(mktemp "${runtime_dir}/quick-hub-input.XXXXXX")"
+    umask "$old_umask"
+    cleanup_paths+=("$out_file")
+
+    if (( masked == 1 )); then
+        kitty --class tonal-preset-prompt --title "$prompt" \
+            -o remember_window_size=no -o initial_window_width=56c -o initial_window_height=5c \
+            bash -c 'printf "\n  %s: " "$1"; IFS= read -rs val || exit 1; printf "\n"; printf "%s" "$val" > "$2"' \
+            _ "$prompt" "$out_file" >/dev/null 2>&1 || true
+    else
+        kitty --class tonal-preset-prompt --title "$prompt" \
+            -o remember_window_size=no -o initial_window_width=60c -o initial_window_height=5c \
+            bash -c 'printf "\n  %s: " "$1"; IFS= read -r val || exit 1; printf "%s" "$val" > "$2"' \
+            _ "$prompt" "$out_file" >/dev/null 2>&1 || true
+    fi
+
+    read_all "$out_file"
+    val="$REPLY"
+    rm -f "$out_file"
+
+    if (( masked == 0 )); then
+        val="${val#"${val%%[![:space:]]*}"}"
+        val="${val%"${val##*[![:space:]]}"}"
+    fi
+    REPLY="$val"
+    [[ -n "$val" ]]
+}
+
+nmcli_unescape() {
+    local s="$1"
+    local out="" i=0 len=${#s} ch=""
+    while (( i < len )); do
+        ch="${s:i:1}"
+        if [[ "$ch" == '\' && $((i + 1)) -lt $len ]]; then
+            (( i += 1 ))
+            out+="${s:i:1}"
+        else
+            out+="$ch"
+        fi
+        (( i += 1 ))
+    done
+    REPLY="$out"
 }
 
 get_power_profile() {
@@ -588,42 +691,175 @@ switch_nightlight_warmth() {
     esac
 }
 
+read_pomo_status() {
+    pomo_active=0
+    pomo_paused=0
+    pomo_awaiting=0
+    pomo_phase="focus"
+    pomo_round=1
+    pomo_completed=0
+    pomo_end_epoch=0
+    pomo_rem_sec=0
+    pomo_summary=""
+
+    [[ -r "$pomo_status_file" ]] || return 0
+    local line="" tok="" val=""
+    IFS= read -r line < "$pomo_status_file" || true
+    [[ -n "$line" ]] || return 0
+
+    for tok in $line; do
+        case "$tok" in
+            active=*)
+                val="${tok#active=}"
+                [[ "$val" == "1" || "$val" == "true" ]] && pomo_active=1
+                ;;
+            paused=*)
+                val="${tok#paused=}"
+                [[ "$val" == "1" || "$val" == "true" ]] && pomo_paused=1
+                ;;
+            awaiting=*)
+                val="${tok#awaiting=}"
+                [[ "$val" == "1" || "$val" == "true" ]] && pomo_awaiting=1
+                ;;
+            phase=*)
+                pomo_phase="${tok#phase=}"
+                ;;
+            round=*)
+                val="${tok#round=}"
+                [[ "$val" =~ ^[0-9]+$ ]] && pomo_round="$val"
+                ;;
+            completed=*)
+                val="${tok#completed=}"
+                [[ "$val" =~ ^[0-9]+$ ]] && pomo_completed="$val"
+                ;;
+            end_epoch=*)
+                val="${tok#end_epoch=}"
+                [[ "$val" =~ ^[0-9]+$ ]] && pomo_end_epoch="$val"
+                ;;
+            remaining_sec=*)
+                val="${tok#remaining_sec=}"
+                [[ "$val" =~ ^[0-9]+$ ]] && pomo_rem_sec="$val"
+                ;;
+        esac
+    done
+
+    if (( pomo_active == 1 )); then
+        if (( pomo_paused == 0 && pomo_awaiting == 0 && pomo_end_epoch > 0 )); then
+            pomo_rem_sec=$(( pomo_end_epoch - EPOCHSECONDS ))
+            if (( pomo_rem_sec < 0 )); then
+                pomo_rem_sec=0
+            fi
+        fi
+        local mmss=""
+        printf -v mmss '%02d:%02d' $(( pomo_rem_sec / 60 )) $(( pomo_rem_sec % 60 ))
+        if (( pomo_awaiting == 1 )); then
+            pomo_summary="Ready for Focus ${pomo_round}/4"
+        elif [[ "$pomo_phase" == "long_break" ]]; then
+            if (( pomo_paused == 1 )); then
+                pomo_summary="Long Break · ${mmss} (Paused)"
+            else
+                pomo_summary="Long Break · ${mmss}"
+            fi
+        elif [[ "$pomo_phase" == "short_break" ]]; then
+            if (( pomo_paused == 1 )); then
+                pomo_summary="Break · ${mmss} (Paused)"
+            else
+                pomo_summary="Break · ${mmss}"
+            fi
+        else
+            if (( pomo_paused == 1 )); then
+                pomo_summary="Focus ${pomo_round}/4 · ${mmss} (Paused)"
+            else
+                pomo_summary="Focus ${pomo_round}/4 · ${mmss}"
+            fi
+        fi
+    fi
+}
+
+read_recording_status() {
+    rec_active=0
+    rec_mmss=""
+    [[ -r "$recording_state_file" ]] || return 0
+    local rpid="" rstart="" rpath=""
+    {
+        IFS= read -r rpid || true
+        IFS= read -r rstart || true
+        IFS= read -r rpath || true
+    } < "$recording_state_file"
+    rpid="${rpid//[[:space:]]/}"
+    rstart="${rstart//[[:space:]]/}"
+    if [[ "$rpid" =~ ^[0-9]+$ && -d "/proc/${rpid}" ]]; then
+        if [[ -r "/proc/${rpid}/stat" ]]; then
+            local stat_line="" after_comm="" proc_state=""
+            IFS= read -r stat_line < "/proc/${rpid}/stat" || true
+            after_comm="${stat_line##*) }"
+            proc_state="${after_comm%% *}"
+            [[ "$proc_state" == "Z" ]] && return 0
+        fi
+        rec_active=1
+        local elapsed=0
+        if [[ "$rstart" =~ ^[0-9]+$ ]]; then
+            elapsed=$(( EPOCHSECONDS - rstart ))
+            if (( elapsed < 0 )); then
+                elapsed=0
+            fi
+        fi
+        printf -v rec_mmss '%02d:%02d' $(( elapsed / 60 )) $(( elapsed % 60 ))
+    fi
+    return 0
+}
+
 focus_timer_menu() {
+    read_pomo_status
+    local prompt="Focus Timer"
+    [[ -n "$pomo_summary" ]] && prompt="Focus Timer (${pomo_summary})"
+
+    local toggle_line=""
+    if (( pomo_active == 1 && pomo_awaiting == 1 )); then
+        toggle_line="${ICO_PLAY}  Confirm & Start Focus ${pomo_round}/4"
+    elif (( pomo_active == 1 && pomo_paused == 1 )); then
+        toggle_line="${ICO_PLAY}  Resume — ${pomo_summary}"
+    elif (( pomo_active == 1 )); then
+        toggle_line="${ICO_PAUSE}  Pause — ${pomo_summary}"
+    else
+        toggle_line="${ICO_PLAY}  Start Focus 1/4 — 25m (Auto-DND)"
+    fi
+
     local choice
     choice="$(
         printf '%s\n' \
-            "${ICO_HOUR_1}  25m Pomodoro — Start" \
-            "${ICO_HOUR_2}  15m Focus — Start" \
-            "${ICO_HOUR_3}  5m Short Break — Start" \
-            "${ICO_TIMER}  50m Deep Work — Start" \
-            "${ICO_PAUSE}  Pause / Resume — Toggle Timer" \
-            "${ICO_RESET}  Reset — Stop & Clear" |
-            noctalia dmenu -p "Focus Timer" || true
+            "$toggle_line" \
+            "${ICO_HOUR_1}  25m Focus Cycle — Start (Auto-DND)" \
+            "${ICO_TIMER}  50m Deep Focus — Start (Auto-DND)" \
+            "${ICO_HOUR_2}  15m Sprint — Start (Auto-DND)" \
+            "${ICO_SKIP}  Skip to Next Phase" \
+            "${ICO_RESET}  Reset Cycles — Stop & Restore DND" |
+            noctalia dmenu -p "$prompt" || true
     )"
     [[ -n "$choice" ]] || exit 0
 
     case "$choice" in
-        *"25m Pomodoro"*)
-            noctalia msg plugin andiakbar/deskclock:status all "pomo:start:25" >/dev/null 2>&1 || true
-            osd clock "Focus Timer · 25m"
-            ;;
-        *"15m Focus"*)
-            noctalia msg plugin andiakbar/deskclock:status all "pomo:start:15" >/dev/null 2>&1 || true
-            osd clock "Focus Timer · 15m"
-            ;;
-        *"5m Short Break"*)
-            noctalia msg plugin andiakbar/deskclock:status all "pomo:start:5" >/dev/null 2>&1 || true
-            osd clock "Focus Timer · 5m"
-            ;;
-        *"50m Deep Work"*)
-            noctalia msg plugin andiakbar/deskclock:status all "pomo:start:50" >/dev/null 2>&1 || true
-            osd clock "Focus Timer · 50m"
-            ;;
-        *"Pause / Resume"*)
+        *"Confirm & Start"*|*"Resume —"*|*"Pause —"*|*"Start Focus 1/4"*)
             noctalia msg plugin andiakbar/deskclock:status all "pomo:toggle" >/dev/null 2>&1 || true
             osd clock "Focus Timer · Toggled"
             ;;
-        *"Reset"*)
+        *"25m Focus Cycle"*)
+            noctalia msg plugin andiakbar/deskclock:status all "pomo:start:25" >/dev/null 2>&1 || true
+            osd clock "Focus Cycle · 25m"
+            ;;
+        *"50m Deep Focus"*)
+            noctalia msg plugin andiakbar/deskclock:status all "pomo:start:50" >/dev/null 2>&1 || true
+            osd clock "Deep Focus · 50m"
+            ;;
+        *"15m Sprint"*)
+            noctalia msg plugin andiakbar/deskclock:status all "pomo:start:15" >/dev/null 2>&1 || true
+            osd clock "Focus Sprint · 15m"
+            ;;
+        *"Skip to Next Phase"*)
+            noctalia msg plugin andiakbar/deskclock:status all "pomo:skip" >/dev/null 2>&1 || true
+            osd clock "Focus Timer · Skipped Phase"
+            ;;
+        *"Reset Cycles"*)
             noctalia msg plugin andiakbar/deskclock:status all "pomo:reset" >/dev/null 2>&1 || true
             osd clock "Focus Timer · Reset"
             ;;
@@ -636,6 +872,512 @@ run_screen_ocr() {
         exec "$ocr_script"
     fi
     noctalia msg notification-show "Screen OCR" "ocr-region.sh not found or not executable" >/dev/null 2>&1 || true
+}
+
+run_qr_toolkit() {
+    local qr_script="$config_home/hypr/scripts/qr-tool.sh"
+    if [[ -x "$qr_script" ]]; then
+        exec "$qr_script" "$@"
+    fi
+    noctalia msg notification-show "QR Toolkit" "qr-tool.sh not found or not executable" >/dev/null 2>&1 || true
+}
+
+run_screen_record() {
+    local rec_script="$config_home/hypr/scripts/record-screen.sh"
+    if [[ -x "$rec_script" ]]; then
+        exec "$rec_script" --toggle
+    fi
+    noctalia msg notification-show "Screen Recording" "record-screen.sh not found or not executable" >/dev/null 2>&1 || true
+}
+
+manage_wifi() {
+    if ! command -v nmcli >/dev/null 2>&1; then
+        osd alert-circle "Wi-Fi: nmcli not installed"
+        return 0
+    fi
+
+    local force_rescan=0
+    local wifi_tmp=""
+    wifi_tmp="$(mktemp -d "${runtime_dir}/quick-hub-wifi.XXXXXX")"
+    cleanup_paths+=("$wifi_tmp")
+
+    while true; do
+        local radio=""
+        radio="$(nmcli radio wifi 2>/dev/null || echo disabled)"
+        radio="${radio//[[:space:]]/}"
+
+        if [[ "$radio" != "enabled" ]]; then
+            local en_choice
+            en_choice="$(printf '%s  Enable Wi-Fi Radio\n' "$ICO_WIFI" | noctalia dmenu -p "Wi-Fi (Off)" || true)"
+            if [[ "$en_choice" == *"Enable Wi-Fi Radio"* ]]; then
+                nmcli radio wifi on >/dev/null 2>&1 || true
+                osd wifi "Wi-Fi: Enabled"
+                sleep 1
+                force_rescan=1
+                continue
+            fi
+            return 0
+        fi
+
+        local rescan_arg="no"
+        (( force_rescan == 1 )) && rescan_arg="yes"
+        force_rescan=0
+
+        nmcli -t -f TYPE,DEVICE,NAME connection show --active > "$wifi_tmp/active" 2>/dev/null &
+        nmcli -t -f TYPE,NAME connection show > "$wifi_tmp/saved" 2>/dev/null &
+        nmcli -t -f IN-USE,SIGNAL,SECURITY,SSID device wifi list --rescan "$rescan_arg" > "$wifi_tmp/list" 2>/dev/null &
+        wait
+
+        if [[ ! -s "$wifi_tmp/list" && "$rescan_arg" == "no" ]]; then
+            nmcli -t -f IN-USE,SIGNAL,SECURITY,SSID device wifi list --rescan auto > "$wifi_tmp/list" 2>/dev/null || true
+        fi
+
+        local line="" wifi_dev="" active_conn="" active_ip=""
+        while IFS= read -r line; do
+            if [[ "$line" == 802-11-wireless:* ]]; then
+                local rest="${line#802-11-wireless:}"
+                wifi_dev="${rest%%:*}"
+                nmcli_unescape "${rest#*:}"
+                active_conn="$REPLY"
+                break
+            fi
+        done < "$wifi_tmp/active"
+
+        if [[ -n "$wifi_dev" ]]; then
+            active_ip="$(nmcli -t -g IP4.ADDRESS device show "$wifi_dev" 2>/dev/null | head -n 1 || true)"
+            active_ip="${active_ip%%/*}"
+        fi
+
+        local -A saved_conns=()
+        while IFS= read -r line; do
+            if [[ "$line" == 802-11-wireless:* ]]; then
+                nmcli_unescape "${line#802-11-wireless:}"
+                [[ -n "$REPLY" ]] && saved_conns["$REPLY"]=1
+            fi
+        done < "$wifi_tmp/saved"
+
+        local -A net_sig=() net_sec=() net_active=()
+        local in_use sig sec raw_ssid ssid rest
+        local active_ssid="" active_sig=""
+        while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            in_use="${line%%:*}"
+            rest="${line#*:}"
+            sig="${rest%%:*}"
+            rest="${rest#*:}"
+            sec="${rest%%:*}"
+            raw_ssid="${rest#*:}"
+            nmcli_unescape "$raw_ssid"
+            ssid="$REPLY"
+            [[ -n "$ssid" ]] || continue
+            [[ "$sig" =~ ^[0-9]+$ ]] || sig=0
+
+            local prev_sig="${net_sig["$ssid"]:--1}"
+            if (( sig > prev_sig )); then
+                net_sig["$ssid"]="$sig"
+            fi
+            if [[ "$in_use" == "*" ]]; then
+                net_active["$ssid"]=1
+                active_ssid="$ssid"
+                active_sig="${net_sig["$ssid"]}"
+            fi
+            if [[ -n "$sec" && "$sec" != "--" ]]; then
+                net_sec["$ssid"]="$sec"
+            elif [[ -z "${net_sec["$ssid"]+x}" ]]; then
+                net_sec["$ssid"]=""
+            fi
+        done < "$wifi_tmp/list"
+
+        [[ -n "$active_ssid" ]] || active_ssid="$active_conn"
+
+        local sorted_nets=""
+        if (( ${#net_sig[@]} > 0 )); then
+            sorted_nets="$(
+                for ssid in "${!net_sig[@]}"; do
+                    printf '%d\t%d\t%s\n' "${net_active["$ssid"]:-0}" "${net_sig["$ssid"]}" "$ssid"
+                done | sort -t$'\t' -k1,1nr -k2,2nr -k3,3
+            )"
+        fi
+
+        local menu=""
+        if [[ -n "$active_ssid" ]]; then
+            local summary="${active_ssid}"
+            local meta=""
+            [[ -n "$active_sig" ]] && meta="${active_sig}%"
+            if [[ -n "$active_ip" ]]; then
+                [[ -n "$meta" ]] && meta+=" · ${active_ip}" || meta="${active_ip}"
+            fi
+            [[ -n "$meta" ]] && summary+=" (${meta})"
+            menu+="${ICO_CHECK}  Connected: ${summary} — Disconnect"$'\n'
+            menu+="${ICO_QR}  Share Active Wi-Fi QR — Show in Satty"$'\n'
+        fi
+        menu+="${ICO_SYNC}  Rescan Networks"$'\n'
+        menu+="${ICO_WIFI}  Turn Off Wi-Fi Radio"$'\n'
+
+        local is_act n_sig n_ssid n_sec sec_label badge ico
+        while IFS=$'\t' read -r is_act n_sig n_ssid; do
+            [[ -n "$n_ssid" ]] || continue
+            n_sec="${net_sec["$n_ssid"]:-}"
+            if [[ -n "$n_sec" ]]; then
+                sec_label="$n_sec"
+            else
+                sec_label="Open"
+            fi
+            if (( is_act == 1 )); then
+                ico="$ICO_CHECK"
+                badge="  [connected]"
+            elif [[ -n "${saved_conns["$n_ssid"]:-}" ]]; then
+                ico="$ICO_WIFI"
+                badge="  [saved]"
+            elif [[ -n "$n_sec" ]]; then
+                ico="$ICO_LOCK"
+                badge=""
+            else
+                ico="$ICO_UNLOCK"
+                badge=""
+            fi
+            menu+="${ico}  ${n_ssid}  (${n_sig}% · ${sec_label})${badge}"$'\t'"${n_ssid}"$'\n'
+        done <<< "$sorted_nets"
+
+        local prompt="Wi-Fi Networks"
+        [[ -n "$active_ssid" ]] && prompt="Wi-Fi (${active_ssid})"
+
+        local choice
+        choice="$(printf '%s' "$menu" | noctalia dmenu -p "$prompt" || true)"
+        [[ -n "$choice" ]] || return 0
+
+        case "$choice" in
+            *"Connected: "*"— Disconnect"*)
+                if [[ -n "$wifi_dev" ]]; then
+                    nmcli device disconnect "$wifi_dev" >/dev/null 2>&1 || true
+                elif [[ -n "$active_conn" ]]; then
+                    nmcli connection down id "$active_conn" >/dev/null 2>&1 || true
+                fi
+                osd wifi-off "Disconnected: ${active_ssid}"
+                return 0
+                ;;
+            *"Share Active Wi-Fi QR"*)
+                local qr_script="$config_home/hypr/scripts/qr-tool.sh"
+                if [[ -x "$qr_script" ]]; then
+                    exec "$qr_script" --wifi
+                fi
+                osd alert-circle "qr-tool.sh not found"
+                return 0
+                ;;
+            *"Rescan Networks"*)
+                osd wifi "Scanning Wi-Fi..."
+                force_rescan=1
+                continue
+                ;;
+            *"Turn Off Wi-Fi Radio"*)
+                nmcli radio wifi off >/dev/null 2>&1 || true
+                osd wifi-off "Wi-Fi: Off"
+                return 0
+                ;;
+            *$'\t'*)
+                local sel_ssid sel_sec sel_act
+                sel_ssid="${choice##*$'\t'}"
+                sel_sec="${net_sec["$sel_ssid"]:-}"
+                sel_act="${net_active["$sel_ssid"]:-0}"
+
+                if [[ "$sel_act" == "1" ]]; then
+                    local act_choice
+                    act_choice="$(
+                        printf '%s\n' \
+                            "${ICO_QR}  Share Active Wi-Fi QR" \
+                            "${ICO_WIFI}  Disconnect from ${sel_ssid}" |
+                            noctalia dmenu -p "${sel_ssid}" || true
+                    )"
+                    case "$act_choice" in
+                        *"Share Active Wi-Fi QR"*)
+                            local qr_script="$config_home/hypr/scripts/qr-tool.sh"
+                            if [[ -x "$qr_script" ]]; then
+                                exec "$qr_script" --wifi
+                            fi
+                            osd alert-circle "qr-tool.sh not found"
+                            ;;
+                        *"Disconnect from "*)
+                            [[ -n "$wifi_dev" ]] && nmcli device disconnect "$wifi_dev" >/dev/null 2>&1 || true
+                            osd wifi-off "Disconnected: ${sel_ssid}"
+                            ;;
+                    esac
+                    return 0
+                fi
+
+                if [[ -n "${saved_conns["$sel_ssid"]:-}" ]]; then
+                    osd wifi "Connecting: ${sel_ssid}..."
+                    if nmcli connection up id "$sel_ssid" >/dev/null 2>&1 || nmcli device wifi connect "$sel_ssid" >/dev/null 2>&1; then
+                        osd wifi "Connected: ${sel_ssid}"
+                    else
+                        osd alert-circle "Wi-Fi Failed: ${sel_ssid}"
+                        noctalia msg notification-show "Wi-Fi" "Failed to connect to ${sel_ssid}" >/dev/null 2>&1 || true
+                    fi
+                    return 0
+                fi
+
+                if [[ -z "$sel_sec" || "$sel_sec" == "--" ]]; then
+                    osd wifi "Connecting: ${sel_ssid}..."
+                    if nmcli device wifi connect "$sel_ssid" >/dev/null 2>&1; then
+                        osd wifi "Connected: ${sel_ssid}"
+                    else
+                        osd alert-circle "Wi-Fi Failed: ${sel_ssid}"
+                        noctalia msg notification-show "Wi-Fi" "Failed to connect to ${sel_ssid}" >/dev/null 2>&1 || true
+                    fi
+                    return 0
+                fi
+
+                # Unknown secured network: prompt for masked password via floating kitty.
+                if ! prompt_terminal_input "Wi-Fi Password (${sel_ssid})" 1; then
+                    continue
+                fi
+                local wifi_pw="$REPLY"
+                REPLY=""
+                osd wifi "Connecting: ${sel_ssid}..."
+                if nmcli device wifi connect "$sel_ssid" password "$wifi_pw" >/dev/null 2>&1; then
+                    unset wifi_pw
+                    osd wifi "Connected: ${sel_ssid}"
+                else
+                    unset wifi_pw
+                    osd alert-circle "Wi-Fi Failed: ${sel_ssid}"
+                    noctalia msg notification-show "Wi-Fi" "Could not connect to ${sel_ssid} (check password)" >/dev/null 2>&1 || true
+                fi
+                return 0
+                ;;
+        esac
+    done
+}
+
+ensure_snippets_file() {
+    mkdir -p "$(dirname "$snippets_file")"
+    if [[ ! -s "$snippets_file" ]] || ! jq -e 'type == "array"' "$snippets_file" >/dev/null 2>&1; then
+        printf '[]\n' > "$snippets_file"
+    fi
+}
+
+add_pinned_snippet_from_file() {
+    local label="$1" text_file="$2"
+    ensure_snippets_file
+    local id created tmp_json
+    printf -v id 'snip-%s-%04d' "$EPOCHSECONDS" "$((RANDOM % 10000))"
+    created="$EPOCHSECONDS"
+    tmp_json="${snippets_file}.tmp.$$"
+    if jq --arg id "$id" --arg label "$label" --rawfile text "$text_file" --argjson created "$created" \
+        'if type == "array" then . else [] end | [{id: $id, label: $label, text: $text, created: $created}] + .' \
+        "$snippets_file" > "$tmp_json"; then
+        mv -f "$tmp_json" "$snippets_file"
+        return 0
+    fi
+    rm -f "$tmp_json"
+    return 1
+}
+
+manage_snippets() {
+    if ! command -v jq >/dev/null 2>&1; then
+        osd alert-circle "Snippets: jq not installed"
+        return 0
+    fi
+    ensure_snippets_file
+
+    while true; do
+        local -a s_ids=() s_labels=() s_previews=()
+        local sid slabel sprev
+        while IFS=$'\t' read -r sid slabel sprev; do
+            [[ -n "$sid" ]] || continue
+            s_ids+=("$sid")
+            s_labels+=("$slabel")
+            s_previews+=("$sprev")
+        done < <(
+            jq -r '
+                .[] |
+                (.id // "") as $id |
+                ((.label // "Untitled") | gsub("[\r\n\t]+"; " ")) as $label |
+                ((.text // "") | gsub("[\r\n\t]+"; " ") | if length > 64 then .[0:61] + "..." else . end) as $prev |
+                "\($id)\t\($label)\t\($prev)"
+            ' "$snippets_file" 2>/dev/null || true
+        )
+
+        local menu="" i choice
+        for i in "${!s_ids[@]}"; do
+            menu+="${ICO_PIN}  ${s_labels[$i]}  ·  ${s_previews[$i]}"$'\t'"${s_ids[$i]}"$'\n'
+        done
+        menu+="${ICO_PLUS}  Pin Current Clipboard..."$'\n'
+        if command -v cliphist >/dev/null 2>&1; then
+            menu+="${ICO_CLIP}  Pin from Clipboard History..."$'\n'
+        fi
+        if (( ${#s_ids[@]} > 0 )); then
+            menu+="${ICO_TRASH}  Delete Pinned Snippet..."$'\n'
+        fi
+        menu+="${ICO_EDIT}  Edit Snippets in Neovim"$'\n'
+
+        choice="$(printf '%s' "$menu" | noctalia dmenu -p "Pinned Snippets (${#s_ids[@]})" || true)"
+        [[ -n "$choice" ]] || return 0
+
+        case "$choice" in
+            *"Pin Current Clipboard..."*)
+                local clip_tmp
+                clip_tmp="$(mktemp "${runtime_dir}/quick-hub-snip.XXXXXX")"
+                cleanup_paths+=("$clip_tmp")
+                if command -v wl-paste >/dev/null 2>&1; then
+                    wl-paste --no-newline > "$clip_tmp" 2>/dev/null || true
+                fi
+                if [[ ! -s "$clip_tmp" ]] && command -v noctalia >/dev/null 2>&1; then
+                    noctalia msg clipboard-text > "$clip_tmp" 2>/dev/null || true
+                fi
+                if [[ ! -s "$clip_tmp" ]]; then
+                    rm -f "$clip_tmp"
+                    osd alert-circle "Clipboard is empty"
+                    continue
+                fi
+                if prompt_terminal_input "Snippet Label" 0; then
+                    local new_label="$REPLY"
+                    if add_pinned_snippet_from_file "$new_label" "$clip_tmp"; then
+                        osd pin "Pinned: ${new_label}"
+                    else
+                        osd alert-circle "Failed to save snippet"
+                    fi
+                fi
+                rm -f "$clip_tmp"
+                ;;
+            *"Pin from Clipboard History..."*)
+                local hist_list hist_pick clip_tmp
+                hist_list="$(cliphist list 2>/dev/null | head -n 80 || true)"
+                if [[ -z "$hist_list" ]]; then
+                    osd alert-circle "Clipboard history is empty"
+                    continue
+                fi
+                hist_pick="$(printf '%s\n' "$hist_list" | noctalia dmenu -p "Pin from Clipboard History" || true)"
+                [[ -n "$hist_pick" ]] || continue
+
+                clip_tmp="$(mktemp "${runtime_dir}/quick-hub-snip.XXXXXX")"
+                cleanup_paths+=("$clip_tmp")
+                printf '%s\n' "$hist_pick" | cliphist decode > "$clip_tmp" 2>/dev/null || true
+                if [[ ! -s "$clip_tmp" ]]; then
+                    rm -f "$clip_tmp"
+                    osd alert-circle "Failed to decode history entry"
+                    continue
+                fi
+                if prompt_terminal_input "Snippet Label" 0; then
+                    local new_label="$REPLY"
+                    if add_pinned_snippet_from_file "$new_label" "$clip_tmp"; then
+                        osd pin "Pinned: ${new_label}"
+                    else
+                        osd alert-circle "Failed to save snippet"
+                    fi
+                fi
+                rm -f "$clip_tmp"
+                ;;
+            *"Delete Pinned Snippet..."*)
+                local del_menu="" del_pick del_id del_label="" tmp_json
+                for i in "${!s_ids[@]}"; do
+                    del_menu+="${ICO_TRASH}  ${s_labels[$i]}  ·  ${s_previews[$i]}"$'\t'"${s_ids[$i]}"$'\n'
+                done
+                del_pick="$(printf '%s' "$del_menu" | noctalia dmenu -p "Delete Pinned Snippet" || true)"
+                [[ "$del_pick" == *$'\t'* ]] || continue
+                del_id="${del_pick##*$'\t'}"
+                for i in "${!s_ids[@]}"; do
+                    if [[ "${s_ids[$i]}" == "$del_id" ]]; then
+                        del_label="${s_labels[$i]}"
+                        break
+                    fi
+                done
+                tmp_json="${snippets_file}.tmp.$$"
+                if jq --arg id "$del_id" 'map(select(.id != $id))' "$snippets_file" > "$tmp_json"; then
+                    mv -f "$tmp_json" "$snippets_file"
+                    osd trash "Deleted: ${del_label:-Snippet}"
+                else
+                    rm -f "$tmp_json"
+                fi
+                ;;
+            *"Edit Snippets in Neovim"*)
+                ensure_snippets_file
+                if command -v uwsm >/dev/null 2>&1; then
+                    uwsm app -- kitty --title "Pinned Snippets" -e "${EDITOR:-nvim}" "$snippets_file" </dev/null >/dev/null 2>&1 &
+                elif command -v kitty >/dev/null 2>&1; then
+                    kitty --title "Pinned Snippets" -e "${EDITOR:-nvim}" "$snippets_file" </dev/null >/dev/null 2>&1 &
+                fi
+                disown || true
+                return 0
+                ;;
+            *$'\t'*)
+                local sel_id="${choice##*$'\t'}" sel_label=""
+                for i in "${!s_ids[@]}"; do
+                    if [[ "${s_ids[$i]}" == "$sel_id" ]]; then
+                        sel_label="${s_labels[$i]}"
+                        break
+                    fi
+                done
+                if ! command -v wl-copy >/dev/null 2>&1; then
+                    osd alert-circle "Snippets: wl-copy missing"
+                    return 0
+                fi
+                jq -j --arg id "$sel_id" 'first(.[] | select(.id == $id) | .text) // empty' "$snippets_file" | wl-copy
+                osd clipboard-check "Copied: ${sel_label:-Snippet}"
+                return 0
+                ;;
+        esac
+    done
+}
+
+ensure_notes_file() {
+    mkdir -p "$(dirname "$notes_file")"
+    if [[ ! -f "$notes_file" ]]; then
+        printf '# Scratch Notes\n\n' > "$notes_file"
+    fi
+}
+
+manage_notes() {
+    local choice
+    choice="$(
+        printf '%s\n' \
+            "${ICO_NOTE}  Open Scratch Notes Overlay (SUPER + N)" \
+            "${ICO_EDIT}  Quick Jotting (one-line note)..." \
+            "${ICO_CLIP}  Append Clipboard to Notes" |
+            noctalia dmenu -p "Quick Notes" || true
+    )"
+    [[ -n "$choice" ]] || return 0
+
+    case "$choice" in
+        *"Open Scratch Notes Overlay"*)
+            ensure_notes_file
+            hyprctl eval 'require("config.workflows").toggle_notes()' >/dev/null 2>&1 || true
+            ;;
+        *"Quick Jotting"*)
+            if prompt_terminal_input "Quick Note" 0; then
+                local note_text="$REPLY" ts=""
+                ensure_notes_file
+                printf -v ts '%(%Y-%m-%d %H:%M)T' -1
+                printf -- '- **%s** — %s\n' "$ts" "$note_text" >> "$notes_file"
+                osd notes "Note Saved"
+            fi
+            ;;
+        *"Append Clipboard to Notes"*)
+            local clip_text="" ts=""
+            if command -v wl-paste >/dev/null 2>&1; then
+                clip_text="$(wl-paste --no-newline 2>/dev/null || true)"
+            fi
+            if [[ -z "$clip_text" ]] && command -v noctalia >/dev/null 2>&1; then
+                clip_text="$(noctalia msg clipboard-text 2>/dev/null || true)"
+            fi
+            if [[ -z "$clip_text" ]]; then
+                osd alert-circle "Clipboard is empty"
+                return 0
+            fi
+            ensure_notes_file
+            printf -v ts '%(%Y-%m-%d %H:%M)T' -1
+            if [[ "$clip_text" == *$'\n'* ]]; then
+                {
+                    printf -- '- **%s** —\n' "$ts"
+                    local l=""
+                    while IFS= read -r l || [[ -n "$l" ]]; do
+                        printf '  %s\n' "$l"
+                    done <<< "$clip_text"
+                } >> "$notes_file"
+            else
+                printf -- '- **%s** — %s\n' "$ts" "$clip_text" >> "$notes_file"
+            fi
+            osd notes "Clipboard Appended to Notes"
+            ;;
+    esac
 }
 
 stream_status_label() {
@@ -1655,6 +2397,31 @@ case "${1:-}" in
         manage_workspace_presets
         exit 0
         ;;
+    --wifi)
+        manage_wifi
+        exit 0
+        ;;
+    --snippets)
+        manage_snippets
+        exit 0
+        ;;
+    --notes)
+        manage_notes
+        exit 0
+        ;;
+    --qr)
+        shift
+        run_qr_toolkit "$@"
+        exit 0
+        ;;
+    --record)
+        run_screen_record
+        exit 0
+        ;;
+    --reload)
+        reload_and_sync
+        exit 0
+        ;;
 esac
 
 tmp_dir=""
@@ -1696,13 +2463,15 @@ if [[ -r "$cached_status_file" ]]; then
     fi
 fi
 
-# Zero-fork local reads for persisted Noctalia config, radio states, battery, and preset count.
+# Zero-fork local reads for persisted Noctalia config, radio states, battery, preset count, pomo & recording state.
 read_noctalia_settings_fast
 read_rfkill_status
 battery_summary
 bat_info="$REPLY"
 count_workspace_presets
 preset_count="$REPLY"
+read_pomo_status
+read_recording_status
 
 theme_mode="$fast_theme_mode"
 scheme_raw="$fast_scheme_raw"
@@ -1831,6 +2600,18 @@ fi
 
 [[ -f "$xwayland_disabled_file" ]] && xwayland_status="off" || xwayland_status="on"
 
+pomo_badge=""
+[[ -n "$pomo_summary" ]] && pomo_badge=" [${pomo_summary}]"
+
+rec_icon="$ICO_REC"
+rec_badge=""
+rec_desc="Region / Fullscreen / Audio"
+if (( rec_active == 1 )); then
+    rec_icon="$ICO_STOP"
+    rec_badge=" [REC ${rec_mmss}]"
+    rec_desc="Stop Active Recording"
+fi
+
 choice="$(
     printf '%s\n' \
         "${ICO_POWER}  [Power] Power Profile [$power_profile · $bat_info] — Cycle" \
@@ -1846,18 +2627,23 @@ choice="$(
         "${ICO_GLASS}  [Mode] Liquid Glass [$glass_status] — Toggle" \
         "${ICO_DND}  [Mode] Do Not Disturb [$dnd_status] — Toggle" \
         "${ICO_CAFFEINE}  [Mode] Caffeine [$caffeine_status] — Toggle" \
-        "${ICO_TIMER}  [Focus] Focus Timer — 25m / 5m / 15m / Pause / Reset" \
+        "${ICO_TIMER}  [Focus] Focus Timer${pomo_badge} — 25m / 50m / 15m / Skip / Reset" \
+        "${ICO_NOTE}  [Focus] Quick Notes — Scratch Overlay / Quick Jot / Clipboard" \
         "${ICO_OCR}  [Capture] Screen OCR — Extract Text to Clipboard" \
+        "${ICO_QR}  [Capture] QR Toolkit — Scan / Clipboard / Wi-Fi / Custom" \
+        "${rec_icon}  [Capture] Screen Recording${rec_badge} — ${rec_desc}" \
         "${ICO_THEME}  [Theme] Theme Mode [$theme_mode] — Toggle Dark/Light" \
         "${ICO_GLASS}  [Theme] Look Preset [$preset_label] — Switch Preset" \
         "${ICO_PALETTE}  [Theme] Color Scheme [$scheme_name] — Switch Palette" \
         "${ICO_WALL}  [Theme] Wallpaper — Next / Random / Picker" \
         "${ICO_WIFI}  [Network] Wi-Fi [$wifi_status] — Toggle" \
+        "${ICO_WIFI}  [Network] Wi-Fi Networks — Connect / Rescan / Share QR" \
         "${ICO_BT}  [Network] Bluetooth [$bt_status] — Toggle" \
         "${ICO_BT_DEV}  [Network] Bluetooth Devices — Connect / Disconnect" \
         "${ICO_MIXER}  [Audio] App Volume Mixer — Mute / Adjust App Streams" \
         "${ICO_VOL_UP}  [Audio] Audio Output — Switch Sink" \
         "${ICO_MIC}  [Audio] Audio Input (Mic) — Switch Source" \
+        "${ICO_PIN}  [System] Pinned Snippets — Copy / Pin / Clipboard History" \
         "${ICO_MONITOR}  [System] XWayland [$xwayland_status] — Toggle (~71 MiB RAM)" \
         "${ICO_TRASH}  [System] Clear Clipboard — Wipe History" \
         "${ICO_SYNC}  [System] Reload & Sync Desktop — Re-apply Hooks & Hyprland" \
@@ -1881,18 +2667,23 @@ case "$choice" in
     *"[Mode]"*"Liquid Glass "*)         hyprctl eval 'require("config.glass").toggle()' >/dev/null ;;
     *"[Mode]"*"Do Not Disturb "*)       toggle_dnd ;;
     *"[Mode]"*"Caffeine "*)             toggle_caffeine ;;
-    *"[Focus]"*"Focus Timer "*)         focus_timer_menu ;;
+    *"[Focus]"*"Focus Timer"*)          focus_timer_menu ;;
+    *"[Focus]"*"Quick Notes"*)          manage_notes ;;
     *"[Capture]"*"Screen OCR "*)        run_screen_ocr ;;
+    *"[Capture]"*"QR Toolkit"*)         run_qr_toolkit ;;
+    *"[Capture]"*"Screen Recording"*)   run_screen_record ;;
     *"[Theme]"*"Theme Mode "*)          noctalia msg theme-mode-toggle ;;
     *"[Theme]"*"Look Preset "*)         switch_look_preset ;;
     *"[Theme]"*"Color Scheme "*)        switch_color_scheme ;;
     *"[Theme]"*"Wallpaper "*)           switch_wallpaper ;;
-    *"[Network]"*"Wi-Fi "*)             noctalia msg wifi-toggle ;;
+    *"[Network]"*"Wi-Fi ["*)            noctalia msg wifi-toggle ;;
+    *"[Network]"*"Wi-Fi Networks"*)     manage_wifi ;;
     *"[Network]"*"Bluetooth ["*)        noctalia msg bluetooth-toggle ;;
     *"[Network]"*"Bluetooth Devices "*) switch_bluetooth_device ;;
     *"[Audio]"*"App Volume Mixer "*)    app_volume_mixer ;;
     *"[Audio]"*"Audio Output "*)        switch_audio_sink ;;
     *"[Audio]"*"Audio Input "*)         switch_audio_source ;;
+    *"[System]"*"Pinned Snippets"*)     manage_snippets ;;
     *"[System]"*"XWayland ["*)          toggle_xwayland ;;
     *"[System]"*"Clear Clipboard "*)    clear_clipboard ;;
     *"[System]"*"Reload & Sync "*)      reload_and_sync ;;
